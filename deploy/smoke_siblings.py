@@ -43,6 +43,7 @@ Exit code 0 = all checked edges healthy, 1 = first failure (and it stops).
 import argparse
 import json
 import os
+import re
 import sys
 import uuid
 
@@ -100,6 +101,37 @@ if not sys.stdout.isatty():
 results = []
 
 
+# Any header whose NAME looks credential-bearing gets masked. #834 happened
+# because the old version held an exact-name list — ("X-Service-Key",
+# "X-API-Key", "X-SSO-Client-Secret") — and X-SSO-Client-Id was simply not in
+# it, so it printed in full. The client id is half a credential pair, and this
+# script's output lands in terminals, transcripts and ticket bodies; one copy
+# reached a session transcript on 2026-10-16, which is how it was noticed.
+#
+# A name list fails by omission every time a header is added. A pattern fails
+# safe: the next credential header is masked before anyone remembers to list it.
+_SECRETISH = re.compile(
+    r"(KEY|SECRET|TOKEN|PASSWORD|CLIENT.?ID|AUTHORIZATION|COOKIE|SIGNATURE|HMAC)",
+    re.I)
+
+
+def _mask_header(name, value):
+    """Return a printable stand-in for one header value.
+
+    `Authorization: Bearer xyz` keeps the scheme, because which scheme was sent
+    is the whole point of several checks (ips reads Bearer/ApiKey only), while
+    the credential itself is replaced by its length.
+    """
+    if not isinstance(value, str):
+        return value
+    if name.lower() == "authorization" and " " in value:
+        scheme, _, rest = value.partition(" ")
+        return "%s <%d chars>" % (scheme, len(rest))
+    if _SECRETISH.search(name):
+        return "<%d chars>" % len(value)
+    return value
+
+
 def _probe(label, sibling, method, url, headers, *, expect, body=None,
            note=""):
     """Issue one real call and judge it. Returns True on pass."""
@@ -107,12 +139,7 @@ def _probe(label, sibling, method, url, headers, *, expect, body=None,
 
     print("%s[%s]%s %s" % (DIM, sibling, OFF, label))
     print("    %s %s" % (method, url))
-    shown = {k: ("%s <%d chars>" % (v.split(" ", 1)[0], len(v.split(" ", 1)[1]))
-                 if k == "Authorization" and " " in v
-                 else ("<%d chars>" % len(v) if k in
-                       ("X-Service-Key", "X-API-Key", "X-SSO-Client-Secret")
-                       else v))
-             for k, v in headers.items()}
+    shown = {k: _mask_header(k, v) for k, v in headers.items()}
     print("    headers: %s" % json.dumps(shown, sort_keys=True))
 
     try:
@@ -210,12 +237,28 @@ def main():
                 return 1
 
             # The access-blob validator. A real user token cannot be minted
-            # non-interactively, so this asserts the weaker but still useful
-            # property: the endpoint is REACHABLE and REJECTS cleanly rather
-            # than 500ing. If the SSO_CLIENT_ID/SECRET pair were wrong the
-            # body differs from a plain bad-token refusal -- which is why the
-            # body is printed rather than swallowed (see
-            # project_pdhc_sso_client_creds: a wrong pair fails silently).
+            # non-interactively, so this asserts the weaker property: the
+            # endpoint is REACHABLE and REJECTS cleanly rather than 500ing.
+            #
+            # #832 — IT PROVES NOTHING ABOUT THE CLIENT PAIR, and this comment
+            # used to claim otherwise. sso's /me/service is @require_auth
+            # decorated and the decorator runs BEFORE the handler, while the
+            # pair comparison that answers 403 invalid_service_credentials
+            # lives inside the handler body. Measured against production sso
+            # on 2026-10-16, from inside a container:
+            #
+            #     real pair + junk bearer   -> 401
+            #     real id   + WRONG secret  -> 401
+            #     WRONG id  + WRONG secret  -> 401
+            #     no pair at all            -> 401
+            #
+            # A 403 is reachable ONLY while holding a valid user token. So a
+            # 401 here says the bearer was junk and nothing else. A wrong
+            # secret produced a GREEN smoke, which is how this surfaced.
+            #
+            # To actually prove registration, compare digests across the two
+            # environments: tools/verify_sso_registration.py. No bearer needed.
+            # It cannot live in this file because it spans sso's env and ours.
             # Send the REAL client pair. An earlier draft of this script
             # guarded with hasattr() and fell back to empty strings -- which
             # would have sent no credentials and still "passed" on the 401,
@@ -228,17 +271,20 @@ def main():
                       "See project_pdhc_sso_client_creds.%s" % (RED, OFF))
                 return 1
             if not _probe(
-                    "access-blob validation (deliberately invalid token)",
+                    "access-blob route is live (junk token; NOT a pair check)",
                     "sso", "GET", "%s%s" % (sso_base, P_SSO_ME),
                     {"Authorization": "Bearer not-a-real-token",
                      "X-SSO-Client-Id": cid,
                      "X-SSO-Client-Secret": csec,
                      "Accept": "application/json"},
-                    expect={401, 403},
-                    note="401/403 is the PASS here -- we sent a junk token on "
-                         "purpose. A 5xx or a timeout is the failure. READ THE "
-                         "BODY: 'invalid client' means our client pair is "
-                         "wrong, which breaks login silently."):
+                    expect={401},
+                    note="401 is the PASS: the route is live and refused a "
+                         "junk token. It is NOT evidence our client pair is "
+                         "good -- see #832 and the comment above. A 403 would "
+                         "be real information (sso reached the pair check at "
+                         "all, which a junk bearer should not allow) and so is "
+                         "now a FAILURE rather than a pass. 5xx or a timeout "
+                         "is also a failure."):
                 return 1
         else:
             print("%s[sso] SKIPPED — SSO_BASE_URL unset%s\n" % (YELLOW, OFF))

@@ -222,3 +222,8 @@ Tests: full contract.pdhc suite 94/94 green (was 70/70).
 /Users/martiningvar/T7_sidewinder/contract.pdhc/app/docs/architecture.md
 /Users/martiningvar/T7_sidewinder/contract.pdhc/app/docs/operator-manual.md
 - 2026-10-13 app/backend/app/config.py — #816: SESSION_COOKIE_SECURE/HTTPONLY/SAMESITE
+
+## #834 / #832 — mask the client id; the 401 check cannot prove a pair (2026-10-19)
+
+- /Users/martiningvar/T7_sidewinder/contract.pdhc/deploy/smoke_siblings.py
+- /Users/martiningvar/T7_sidewinder/contract.pdhc/deploy/smoke_siblings.sh

@@ -47,8 +47,17 @@ if [ "$REMOTE" = "1" ]; then
   #     `while read` loop; here it is exactly wrong.)
   # Both produce no output and a zero exit, so the guard below is what turns
   # "nothing ran" into a failure instead of a pass.
+  # `printf '%q ' "${EMPTY[@]}"` still applies the format once and emits a
+  # single '' — which argparse receives as an empty positional and rejects
+  # with "unrecognized arguments:". So the no-argument case, i.e. the
+  # documented default `./deploy/smoke_siblings.sh --remote`, could not run
+  # at all. Build the string only when there is something to quote.
+  REMOTE_ARGS=""
+  if [ ${#PASS_ARGS[@]} -gt 0 ]; then
+    REMOTE_ARGS="$(printf '%q ' "${PASS_ARGS[@]}")"
+  fi
   ssh miserver "$REMOTE_PATH; docker context use colima >/dev/null 2>&1; \
-    docker exec -i -w /srv $CONTAINER python - $(printf '%q ' "${PASS_ARGS[@]+"${PASS_ARGS[@]}"}")" \
+    docker exec -i -w /srv $CONTAINER python - $REMOTE_ARGS" \
     < "$SCRIPT" | tee "$OUT"
 else
   echo "--- running against LOCAL $CONTAINER"
