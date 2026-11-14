@@ -227,3 +227,8 @@ Tests: full contract.pdhc suite 94/94 green (was 70/70).
 
 - /Users/martiningvar/T7_sidewinder/contract.pdhc/deploy/smoke_siblings.py
 - /Users/martiningvar/T7_sidewinder/contract.pdhc/deploy/smoke_siblings.sh
+
+## 2026-11-14 — #998: docs baked into contract-web; trust line out of the repo compose
+- app/web/Dockerfile — build context is the app dir; COPY docs/ into /usr/share/nginx/docs
+- app/.dockerignore (NEW) — whitelist web/nginx.conf, web/dist/, docs/ (never .env)
+- app/docker-compose.yml — web: context . + dockerfile web/Dockerfile, the ./docs bind mount removed (Colima resolved it inside its VM to a stale copy); db: POSTGRES_HOST_AUTH_METHOD: trust removed (production dropped it in #846, the repo never did)

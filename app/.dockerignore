@@ -1,0 +1,6 @@
+# Build context for contract-web is the app dir (#998). Whitelist: only what
+# web/Dockerfile copies. Above all, never .env.
+*
+!web/nginx.conf
+!web/dist/
+!docs/
