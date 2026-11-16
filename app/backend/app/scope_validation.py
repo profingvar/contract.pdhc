@@ -23,6 +23,22 @@ logger = logging.getLogger(__name__)
 _GUID_FROM_URL_RE = re.compile(r'/api/v1/concepts/([0-9a-fA-F\-]{36})$')
 
 
+
+def plan_read_headers() -> dict:
+    """#931 — contract's read_only service key for plan.pdhc, or `{}` if unset.
+
+    `outbound_session_headers` is session correlation (#408) and was never a
+    credential; this is. Environment then config, the order this module
+    already uses for PLAN_BASE_URL.
+    """
+    key = (os.environ.get('PLAN_SERVICE_KEY')
+           or current_app.config.get('PLAN_SERVICE_KEY', '') or '').strip()
+    if not key:
+        return {}
+    src = (os.environ.get('PLAN_SOURCE_SERVICE')
+           or current_app.config.get('PLAN_SOURCE_SERVICE', '') or '').strip() or 'contract.pdhc'
+    return {'X-Source-Service': src, 'X-Service-Key': key}
+
 def extract_scope_concept_guids(fhir_contract: dict) -> set[str]:
     """Walk Contract.term[].asset[].typeReference[] and return concept GUIDs.
 
@@ -91,7 +107,8 @@ def verify_concepts_exist(guids: Iterable[str]) -> tuple[bool, dict]:
             from .session_headers import outbound_session_headers
             resp = requests.get(
                 f'{base}/api/v1/concepts/{guid}',
-                headers={'Accept': 'application/json', **outbound_session_headers()},
+                headers={'Accept': 'application/json', **outbound_session_headers(),
+                         **plan_read_headers()},
                 timeout=10,
             )
         except requests.RequestException as e:

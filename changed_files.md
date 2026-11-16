@@ -232,3 +232,8 @@ Tests: full contract.pdhc suite 94/94 green (was 70/70).
 - app/web/Dockerfile — build context is the app dir; COPY docs/ into /usr/share/nginx/docs
 - app/.dockerignore (NEW) — whitelist web/nginx.conf, web/dist/, docs/ (never .env)
 - app/docker-compose.yml — web: context . + dockerfile web/Dockerfile, the ./docs bind mount removed (Colima resolved it inside its VM to a stale copy); db: POSTGRES_HOST_AUTH_METHOD: trust removed (production dropped it in #846, the repo never did)
+
+## #931 — contract reads plan.pdhc with its own service key (2026-11-16)
+- /Users/martiningvar/T7_sidewinder/contract.pdhc/app/backend/app/scope_validation.py — plan_read_headers(); the concept lookup sends it
+- /Users/martiningvar/T7_sidewinder/contract.pdhc/app/docker-compose.yml — api: PLAN_SOURCE_SERVICE / PLAN_SERVICE_KEY substituted from .env
+- app/.env.example; /Users/martiningvar/T7_sidewinder/contract.pdhc/app/backend/tests/test_plan_read_key_931.py (NEW)

@@ -53,6 +53,10 @@ services:
       IPS_BASE_URL: ${IPS_BASE_URL:-}
       IPS_API_KEY: ${IPS_API_KEY:-}
       APP_VERSION: ${APP_VERSION:-dev}
+      # #931: read_only service key plan.pdhc issues to contract.pdhc. Empty =
+      # the concept lookup goes out unauthenticated, as before #931.
+      PLAN_SOURCE_SERVICE: ${PLAN_SOURCE_SERVICE:-contract.pdhc}
+      PLAN_SERVICE_KEY: ${PLAN_SERVICE_KEY:-}
     depends_on:
       db:
         condition: service_healthy

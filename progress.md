@@ -372,3 +372,7 @@ richer `deploy/full_call.sh` that the ticket cites as the precedent. Both
 pre-existing smokes were run against production today and pass. The ticket is
 explicitly incremental ("one service at a time, starting with whichever is next
 to be deployed"), so it stays open.
+
+## #931 — contract reads plan with a key (2026-11-16)
+scope_validation sends contract's read_only plan key; compose passes PLAN_SERVICE_KEY from .env.
+pytest (CI env): 148 passed, 21 failed — the SAME 21 fail on a clean tree (consent_emitter 9, consent_reconciler 6, test_scope 5, service_key_write 1); pre-existing, not #931.
