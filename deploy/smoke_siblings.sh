@@ -2,9 +2,8 @@
 # contract.pdhc -> sibling-service smoke (#708). Pre-deploy gate.
 #
 # Runs smoke_siblings.py INSIDE contract-api-1, which is the only place the
-# caller's real configuration resolves: IPS_BASE_URL is
-# http://host.docker.internal:9040, meaningful in the container and nowhere
-# else. Running the checks from a laptop would exercise a different client
+# caller's real configuration resolves: EPS_BASE_URL / EPS_API_KEY (or the
+# deprecated IPS_*, #1020) are set in the container and nowhere else. Running the checks from a laptop would exercise a different client
 # than the one that serves production.
 #
 #   ./deploy/smoke_siblings.sh                        # read-only, local

@@ -79,8 +79,9 @@ The list below reflects the actual variables read by `config.py`, `main.py`, and
         **`docker restart` keeps create-time environment** and would appear to
         do nothing.
 - **`REQUEST_BASE_URL`** — request.pdhc base, default `http://localhost:9060`. Target for PAT auto-provisioning.
-- **`IPS_BASE_URL`** — ips.pdhc base. **Empty by default, which makes consent emission a no-op** (local dev / standalone install).
-- **`IPS_API_KEY`** — key for IPS consent calls; optional. When absent, the emitter falls back to `INTERNAL_SERVICE_KEY`.
+- **`EPS_BASE_URL`** — eps.pdhc base (`https://eps.pdhc.se`; formerly ips.pdhc). **Empty by default, which makes consent emission a no-op** (local dev / standalone install).
+- **`EPS_API_KEY`** — key for EPS consent calls; optional. When absent, the emitter falls back to `INTERNAL_SERVICE_KEY`.
+- **`IPS_BASE_URL`, `IPS_API_KEY`** — **deprecated** (#1020): still read, each only when its `EPS_*` counterpart is blank. Both pairs are passed through `docker-compose.yml`; a name not listed there never reaches the container.
 - **`PLAN_BASE_URL`** — plan.pdhc base, default `https://plan.pdhc.se`. Used to verify scope concepts exist.
 
 **Validation strictness (both default `true`):**
@@ -268,8 +269,8 @@ Everything that writes is behind `--for-real`, which additionally needs
 `--provider-org-guid` and `--contract-guid` and names the PAT it minted.
 
 It runs **inside `contract-api-1`**, because that is the only place the real
-configuration resolves — `IPS_BASE_URL` is `host.docker.internal:9040`, which
-means nothing from a laptop — and it builds each request with this service's
+configuration resolves — the EPS address and key (`EPS_*`, or the deprecated
+`IPS_*`) exist only in its environment — and it builds each request with this service's
 **own** client helpers, so a bug in a helper is a bug in the smoke's request
 too. That is deliberate: #800 was a bug inside `_ips_headers`, and a smoke that
 composed its own headers would have passed against it.

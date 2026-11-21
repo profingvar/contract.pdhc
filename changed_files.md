@@ -237,3 +237,12 @@ Tests: full contract.pdhc suite 94/94 green (was 70/70).
 - /Users/martiningvar/T7_sidewinder/contract.pdhc/app/backend/app/scope_validation.py — plan_read_headers(); the concept lookup sends it
 - /Users/martiningvar/T7_sidewinder/contract.pdhc/app/docker-compose.yml — api: PLAN_SOURCE_SERVICE / PLAN_SERVICE_KEY substituted from .env
 - app/.env.example; /Users/martiningvar/T7_sidewinder/contract.pdhc/app/backend/tests/test_plan_read_key_931.py (NEW)
+
+## 2026-11-21 — #1020 (epic #1015) EPS_* first, IPS_* as deprecated fallback
+- app/backend/app/eps_env.py (NEW) — the one helper for every IPS_* environment read
+- app/backend/app/config.py — IPS_BASE_URL / IPS_API_KEY config keys filled by eps_env
+- app/backend/app/signer_resolver.py — _ips_base / _ips_headers env reads via eps_env (None semantics kept)
+- app/docker-compose.yml — api passes EPS_BASE_URL / EPS_API_KEY (explicit env list, no env_file)
+- app/.env.example — EPS_BASE_URL=https://eps.pdhc.se, EPS_API_KEY; IPS_* commented, deprecated
+- app/docs/operator-manual.md, deploy/smoke_siblings.py, deploy/smoke_siblings.sh — name EPS_*; stale host.docker.internal claims removed
+- app/backend/tests/test_eps_env.py (NEW, 11 tests)

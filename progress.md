@@ -376,3 +376,19 @@ to be deployed"), so it stays open.
 ## #931 — contract reads plan with a key (2026-11-16)
 scope_validation sends contract's read_only plan key; compose passes PLAN_SERVICE_KEY from .env.
 pytest (CI env): 148 passed, 21 failed — the SAME 21 fail on a clean tree (consent_emitter 9, consent_reconciler 6, test_scope 5, service_key_write 1); pre-existing, not #931.
+
+## #1020 — EPS rename phase 3 (2026-11-21, local commit, NOT deployed)
+contract reads EPS_BASE_URL / EPS_API_KEY first and IPS_* only when the EPS_*
+value is blank (app/backend/app/eps_env.py), in Config and in signer_resolver.
+Both unset = as before ("" in Config; signer_resolver falls through to
+app.config). docker-compose.yml now passes EPS_* to the api — required, since
+the api's env is an explicit list. pytest (CI env): 146 passed / 23 failed
+before -> 157 / 23 after; the 23 are the same pre-existing set. Mutation
+proof: reverted helper fails 3 new-name tests, EPS-only 4 old-name tests,
+invented default 3 unset tests; dropping EPS_API_KEY from compose fails the
+compose test.
+Baseline: config.py, consent_emitter.py, signer_resolver.py in contract-api-1
+match git; compose + docs on the host match git; deploy/ is not on the host.
+Operator, at deploy: the HOST compose (/usr/local/www/contract.pdhc/app) must
+carry the new EPS_* lines, then add EPS_BASE_URL=https://eps.pdhc.se and
+EPS_API_KEY (= today's IPS_API_KEY) to .env and docker-compose up -d api.

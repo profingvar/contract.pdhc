@@ -1,8 +1,8 @@
 """contract.pdhc → sibling-service smoke (#708).
 
 Runs INSIDE contract-api-1, because that is the only place the caller's real
-configuration exists: `IPS_BASE_URL` is `http://host.docker.internal:9040`,
-which resolves in the container and nowhere else. A smoke run from the host
+configuration exists: the EPS address and key (`EPS_BASE_URL`/`EPS_API_KEY`,
+or the deprecated `IPS_*`, #1020) are set in the container and nowhere else. A smoke run from the host
 would be testing a different client than the one in production.
 
 ## Why this exists
@@ -345,7 +345,7 @@ def main():
                       "proved AUTH only. A wrong route also returns 404 and "
                       "would pass.%s\n" % (YELLOW, OFF))
         else:
-            print("%s[ips] SKIPPED — IPS_BASE_URL unset. NOTE: _resolve_"
+            print("%s[ips] SKIPPED — EPS_BASE_URL (and deprecated IPS_BASE_URL) unset. NOTE: _resolve_"
                   "patient() returns None (accept) when the base is unset, so "
                   "signer validation is silently OFF in this "
                   "configuration.%s\n" % (YELLOW, OFF))

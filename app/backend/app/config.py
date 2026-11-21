@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import os
 
+from .eps_env import eps_env
+
 
 def getenv_required(name: str) -> str:
     v = os.getenv(name)
@@ -53,12 +55,15 @@ class Config:
     # request.pdhc — for auto-provisioning PATs on contract save
     REQUEST_BASE_URL = os.getenv("REQUEST_BASE_URL", "http://localhost:9060")
 
-    # ips.pdhc — for auto-emitting PatientConsent when a contract is
-    # signed by a patient (#231). Empty -> consent emission is a noop
-    # (local dev / standalone install). IPS_API_KEY is optional; when
+    # eps.pdhc (formerly ips.pdhc) — for auto-emitting PatientConsent when a
+    # contract is signed by a patient (#231). Empty -> consent emission is a
+    # noop (local dev / standalone install). The API key is optional; when
     # absent the emitter falls back to INTERNAL_SERVICE_KEY.
-    IPS_BASE_URL = os.getenv("IPS_BASE_URL", "")
-    IPS_API_KEY = os.getenv("IPS_API_KEY", "")
+    # #1020 (epic #1015): EPS_BASE_URL / EPS_API_KEY are read first, the
+    # deprecated IPS_* names only when the new one is blank. The config KEYS
+    # keep their old names, so every reader of app.config is unchanged.
+    IPS_BASE_URL = eps_env("BASE_URL", "")
+    IPS_API_KEY = eps_env("API_KEY", "")
 
     # Ticket #230 — Contract.signer[] reference resolution.
     # When True (default), a signer pointing at a non-existent Patient,

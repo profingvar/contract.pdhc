@@ -64,6 +64,7 @@ from flask import current_app
 from sqlalchemy import select
 
 from .db import make_session_factory  # noqa: F401  (typing aid)
+from .eps_env import eps_env
 from .models import User
 
 
@@ -99,7 +100,9 @@ def _strict_mode() -> bool:
 def _ips_base() -> str:
     """Env over app.config — see _strict_mode() docstring for why
     the Config class can't be trusted alone in test runs."""
-    base = os.environ.get("IPS_BASE_URL")
+    # #1020: EPS_BASE_URL first, IPS_BASE_URL as fallback. None (neither
+    # name present) still means "ask app.config", exactly as before.
+    base = eps_env("BASE_URL", None)
     if base is None and current_app:
         base = current_app.config.get("IPS_BASE_URL") or ""
     return (base or "").rstrip("/")
@@ -109,7 +112,7 @@ def _ips_headers() -> dict:
     from .session_headers import outbound_session_headers
     h = {"Accept": "application/json"}
     key = (
-        os.environ.get("IPS_API_KEY")
+        eps_env("API_KEY", None)
         or (current_app and current_app.config.get("IPS_API_KEY"))
         or (current_app and current_app.config.get("INTERNAL_SERVICE_KEY"))
         or ""
