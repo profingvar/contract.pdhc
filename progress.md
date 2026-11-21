@@ -392,3 +392,10 @@ match git; compose + docs on the host match git; deploy/ is not on the host.
 Operator, at deploy: the HOST compose (/usr/local/www/contract.pdhc/app) must
 carry the new EPS_* lines, then add EPS_BASE_URL=https://eps.pdhc.se and
 EPS_API_KEY (= today's IPS_API_KEY) to .env and docker-compose up -d api.
+
+## 2026-11-22 — #1020 eps rename code DEPLOYED
+
+- Overlay image on the running one, baseline-hashed first; rollback tag `:pre_eps`, replaced release files kept as `*.pre_eps.<ts>`.
+- Health 200 and file hashes verified in the container; sibling smoke green before (pre-rename smoke) and after.
+- No behaviour change until `EPS_*` is set in .env: operator script `/tmp/epsdep/eps_env.sh <group>` (refuses until https://eps.pdhc.se answers as eps.pdhc).
+- Host compose `app/docker-compose.yml` replaced with the repo version (EPS passthrough lines); baseline hash 22cea5fcbb8f checked, old copy in `~/backups/predeploy/eps_rename/`.
