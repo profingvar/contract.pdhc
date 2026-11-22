@@ -130,7 +130,14 @@ def _ips_headers() -> dict:
     return h
 
 
-def _list_active_consents(patient_guid: str) -> list[dict]:
+def _list_active_consents(patient_guid: str) -> Optional[list[dict]]:
+    """Active consents, or ``None`` when eps did not answer 200.
+
+    #1030: this used to return ``[]`` on ANY failure, so a 403 read as
+    "this patient has no consents" -- the emitter then posted into the same
+    refusal and the revoke path revoked nothing, both silently. ``None``
+    lets the callers count the failure instead of mistaking it for data.
+    """
     base = _ips_base()
     if not base:
         return []
@@ -144,11 +151,11 @@ def _list_active_consents(patient_guid: str) -> list[dict]:
     except http_requests.RequestException as e:
         log.warning("ips list consents failed for %s: %s",
                     patient_guid[:12], e)
-        return []
+        return None
     if r.status_code != 200:
         log.warning("ips list consents %s -> %s", patient_guid[:12],
                     r.status_code)
-        return []
+        return None
     payload = r.json() or {}
     items = payload.get("items") or []
     return [it for it in items if isinstance(it, dict)]
@@ -241,7 +248,7 @@ def emit_patient_consents(contract_resource: dict) -> dict:
         grantee, skip; otherwise POST.
     """
     summary = {
-        "posted": 0, "skipped": 0, "attempted": 0,
+        "posted": 0, "skipped": 0, "attempted": 0, "failed": 0,
         "status": "noop",
     }
     status = (contract_resource.get("status") or "").lower()
@@ -262,6 +269,11 @@ def emit_patient_consents(contract_resource: dict) -> dict:
     summary["status"] = "ok"
     for patient_guid in patients:
         active = _list_active_consents(patient_guid)
+        if active is None:
+            # Cannot tell what exists, so do not post blind; the hourly
+            # reconcile retries. Counted, so the failure is visible (#1030).
+            summary["failed"] += 1
+            continue
         for grantee in grantees:
             summary["attempted"] += 1
             already = any(
@@ -281,6 +293,10 @@ def emit_patient_consents(contract_resource: dict) -> dict:
             )
             if ok:
                 summary["posted"] += 1
+            else:
+                summary["failed"] += 1
+    if summary["failed"]:
+        summary["status"] = "error"
     return summary
 
 
@@ -294,7 +310,7 @@ def revoke_patient_consents(
       - DELETE /fhir/Contract/<guid>
     """
     summary = {
-        "revoked": 0, "attempted": 0, "status": "noop",
+        "revoked": 0, "attempted": 0, "failed": 0, "status": "noop",
     }
     if not _ips_base():
         return summary
@@ -306,6 +322,11 @@ def revoke_patient_consents(
     summary["status"] = "ok"
     for patient_guid in patients:
         active = _list_active_consents(patient_guid)
+        if active is None:
+            # A failed list must not read as "nothing to revoke": the
+            # consent would outlive its contract unnoticed (#1030).
+            summary["failed"] += 1
+            continue
         for c in active:
             if c.get("contract_guid") != contract_guid:
                 continue
@@ -317,4 +338,8 @@ def revoke_patient_consents(
                 patient_guid, consent_guid, reason=reason,
             ):
                 summary["revoked"] += 1
+            else:
+                summary["failed"] += 1
+    if summary["failed"]:
+        summary["status"] = "error"
     return summary

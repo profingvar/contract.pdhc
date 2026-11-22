@@ -85,13 +85,14 @@ def mock_ips():
         revokes=[],
         grant_status=201,
         revoke_status=200,
+        list_status=200,
     )
 
     def fake_get(url, params=None, headers=None, timeout=None):
         # GET /api/v1/patients/<guid>/consents?active=true
         patient_guid = url.split("/api/v1/patients/", 1)[1].split("/", 1)[0]
         items = list(state.active_consents_by_patient.get(patient_guid, []))
-        resp = MagicMock(status_code=200)
+        resp = MagicMock(status_code=state.list_status)
         resp.json.return_value = {"items": items, "total": len(items)}
         return resp
 
@@ -421,3 +422,14 @@ def test_cli_command_registered(app):
     assert "reconcile-consents" in result.output
     assert "checked=" in result.output
     assert "grants_re_emitted=" in result.output
+
+
+def test_eps_refusal_is_an_error_not_a_quiet_zero_1030(db_session, mock_ips):
+    """#1030: every eps call got 403 while reconcile reported errors=0."""
+    from app.consent_reconciler import reconcile
+    _insert_contract(db_session, _make_contract(guid="contract-1030", status="executed"))
+    mock_ips.list_status = 403
+    summary = reconcile(db_session)
+    assert summary["checked"] == 1
+    assert summary["errors"] == 1
+    assert mock_ips.grants == []

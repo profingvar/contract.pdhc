@@ -108,6 +108,10 @@ def reconcile(session: Session) -> dict:
                 sub = emit_patient_consents(resource)
                 summary["grant_attempts"] += int(sub.get("attempted") or 0)
                 summary["grants_re_emitted"] += int(sub.get("posted") or 0)
+            # #1030: a refused or failed eps call is an error, not a quiet
+            # zero -- it used to report errors=0 while every call got 403.
+            if int(sub.get("failed") or 0):
+                summary["errors"] += 1
         except Exception:  # noqa: BLE001
             # Keep the sweep going — log and count.
             log.warning(

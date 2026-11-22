@@ -101,11 +101,12 @@ def mock_ips():
         revokes=[],
         grant_status=201,
         revoke_status=200,
+        list_status=200,
     )
 
     def fake_get(url, params=None, headers=None, timeout=None):
         # GET /api/v1/patients/<guid>/consents?active=true
-        resp = MagicMock(status_code=200)
+        resp = MagicMock(status_code=state.list_status)
         resp.json.return_value = {
             "items": list(state.active_consents),
             "total": len(state.active_consents),
@@ -262,7 +263,7 @@ class TestEmitConsents:
         with app.app_context():
             summary = emit_patient_consents(_signed_contract())
         assert summary == {
-            "posted": 1, "skipped": 0, "attempted": 1, "status": "ok",
+            "posted": 1, "skipped": 0, "attempted": 1, "failed": 0, "status": "ok",
         }
         assert len(mock_ips.grants) == 1
         patient, body = mock_ips.grants[0]
@@ -311,7 +312,7 @@ class TestEmitConsents:
         with app.app_context():
             summary = emit_patient_consents(_signed_contract())
         assert summary == {
-            "posted": 0, "skipped": 1, "attempted": 1, "status": "ok",
+            "posted": 0, "skipped": 1, "attempted": 1, "failed": 0, "status": "ok",
         }
         assert mock_ips.grants == []
 
@@ -330,7 +331,7 @@ class TestEmitConsents:
                 _signed_contract(status="cancelled"),
             )
         assert summary == {
-            "posted": 0, "skipped": 0, "attempted": 0, "status": "noop",
+            "posted": 0, "skipped": 0, "attempted": 0, "failed": 0, "status": "noop",
         }
         assert mock_ips.grants == []
 
@@ -512,3 +513,44 @@ class TestRouteIntegration:
         )
         assert r.status_code == 200
         assert len(mock_ips.grants) == 1  # unchanged
+
+
+class TestEpsRefusalIsCounted1030:
+    """#1030: eps refused the emitter (403) for every patient and the
+    emitter reported it as 'no consents'. A refusal must be counted."""
+
+    def test_list_403_is_failed_and_posts_nothing(self, app, mock_ips):
+        from app.consent_emitter import emit_patient_consents
+        mock_ips.list_status = 403
+        with app.app_context():
+            summary = emit_patient_consents(_signed_contract())
+        assert summary["failed"] == 1 and summary["status"] == "error"
+        assert mock_ips.grants == []
+
+    def test_grant_403_is_failed(self, app, mock_ips):
+        from app.consent_emitter import emit_patient_consents
+        mock_ips.grant_status = 403
+        with app.app_context():
+            summary = emit_patient_consents(_signed_contract())
+        assert summary["posted"] == 0
+        assert summary["failed"] == 1 and summary["status"] == "error"
+
+    def test_revoke_list_401_is_failed_not_nothing_to_revoke(
+            self, app, mock_ips):
+        from app.consent_emitter import revoke_patient_consents
+        mock_ips.list_status = 401
+        with app.app_context():
+            summary = revoke_patient_consents(
+                _signed_contract(status="revoked"), reason="t")
+        assert summary["failed"] == 1 and summary["status"] == "error"
+
+    def test_revoke_post_403_is_failed(self, app, mock_ips):
+        from app.consent_emitter import revoke_patient_consents
+        mock_ips.active_consents = [{"guid": "c-row-1", "contract_guid": "c-1",
+                                     "grantee_caregiver_guid": "org-A"}]
+        mock_ips.revoke_status = 403
+        with app.app_context():
+            summary = revoke_patient_consents(
+                _signed_contract(status="revoked"), reason="t")
+        assert summary["revoked"] == 0
+        assert summary["failed"] == 1 and summary["status"] == "error"
