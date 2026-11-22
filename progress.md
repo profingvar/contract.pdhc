@@ -399,3 +399,9 @@ EPS_API_KEY (= today's IPS_API_KEY) to .env and docker-compose up -d api.
 - Health 200 and file hashes verified in the container; sibling smoke green before (pre-rename smoke) and after.
 - No behaviour change until `EPS_*` is set in .env: operator script `/tmp/epsdep/eps_env.sh <group>` (refuses until https://eps.pdhc.se answers as eps.pdhc).
 - Host compose `app/docker-compose.yml` replaced with the repo version (EPS passthrough lines); baseline hash 22cea5fcbb8f checked, old copy in `~/backups/predeploy/eps_rename/`.
+
+## 2026-11-22 — #1030 consent emitter refused by eps for every patient — FIXED and DEPLOYED
+
+- ips: key scoped `consents:emit` may list/grant/revoke consents (these three routes only). contract: an eps refusal is a counted failure (`failed`, status `error`, reconcile `errors`), no longer a silent empty list.
+- Deployed as overlay, rollback tag `:pre1030`, files `*.pre_eps.<ts>`.
+- Verified in prod without writing: contract key list 200; grant without grantee 400; revoke unknown consent 404; junk key 401; blocks still 403. patient_consents still 0 rows.
