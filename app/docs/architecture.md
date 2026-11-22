@@ -15,7 +15,7 @@ The Contract Manager is a FHIR R5 microservice for creating, reading, updating, 
 The Contract Manager is one service in the PDHC family, alongside:
 
 - **`sso.pdhc.se`** — single sign-on; validates tokens and returns the access blob.
-- **`ips.pdhc.se`** — patient registry; holds `PatientConsent` and `PatientBlock` rows.
+- **`eps.pdhc.se`** (formerly `ips.pdhc.se`, renamed 2026-11-22, #1015) — patient registry; holds `PatientConsent` and `PatientBlock` rows. The emitter key is scoped `consents:emit` (#1030).
 - **`plan.pdhc.se`** — PlanDefinition + concept/terminology authority.
 - **`request.pdhc.se`** — orchestrating gateway; owns Provider Access Tokens (PATs).
 - **`gateway.pdhc.se`** — ingest gateway; reads contract return scope.
