@@ -434,9 +434,12 @@ async function loadOrganisations() {
 async function loadPlanDefinitions() {
   if (state.planDefsLoaded) return state.planDefinitions;
   try {
-    const res = await fetch(PLAN_URL + "/api/v1/plandefinitions?per_page=200");
+    // #1011: plan's reads need a credential, so contract's own backend
+    // fetches them with its read key. An error is shown, not hidden.
+    const res = await api("/api/v1/plan/plandefinitions?per_page=200");
+    if (!res.ok) toast("Could not load PlanDefinitions from plan.pdhc (HTTP " + res.status + ")", "error");
     if (res.ok) {
-      const data = await res.json();
+      const data = res.json || {};
       state.planDefinitions = data.items || data || [];
       state.planDefsLoaded = true;
     }
@@ -448,9 +451,10 @@ async function loadConcepts() {
   if (state.conceptsLoaded) return state.concepts;
   state.concepts = [];
   try {
-    const res = await fetch(PLAN_URL + "/api/v1/concepts?per_page=500");
+    const res = await api("/api/v1/plan/concepts?per_page=500");
+    if (!res.ok) toast("Could not load Concepts from plan.pdhc (HTTP " + res.status + ")", "error");
     if (res.ok) {
-      const data = await res.json();
+      const data = res.json || {};
       state.concepts = data.items || data || [];
       state.conceptsLoaded = true;
     }

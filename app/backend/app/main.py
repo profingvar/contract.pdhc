@@ -488,6 +488,43 @@ def create_app() -> Flask:
 
     # ── Local auth (fallback for AUTH_DISABLED mode) ──────────────
 
+    # #1011: plan.pdhc gates its reads. The contract editor's pickers used to
+    # fetch /plandefinitions and /concepts from the BROWSER with no
+    # credential; they now come through here, carrying contract's own
+    # read_only plan key (#931). Two fixed collections only, so this is not a
+    # general proxy; a logged-in contract user is required.
+    _PLAN_PICKER_LISTS = {"plandefinitions": 200, "concepts": 500}
+
+    @app.get("/api/v1/plan/<kind>")
+    @require_role("admin", "reader")
+    def plan_picker_list(kind: str):
+        cap = _PLAN_PICKER_LISTS.get(kind)
+        if cap is None:
+            return jsonify({"error": "not_found"}), 404
+        try:
+            per_page = min(max(int(request.args.get("per_page", cap)), 1), cap)
+        except ValueError:
+            return jsonify({"error": "per_page must be an integer"}), 400
+        from .scope_validation import plan_read_headers
+        from .session_headers import outbound_session_headers
+        base = (os.environ.get("PLAN_BASE_URL")
+                or app.config.get("PLAN_BASE_URL", "")).rstrip("/")
+        if not base:
+            return jsonify({"error": "plan_not_configured"}), 503
+        try:
+            r = http_requests.get(
+                f"{base}/api/v1/{kind}", params={"per_page": per_page},
+                headers={"Accept": "application/json",
+                         **outbound_session_headers(), **plan_read_headers()},
+                timeout=15)
+        except http_requests.RequestException as e:
+            logger.warning("plan %s list unreachable: %s", kind, e)
+            return jsonify({"error": "plan_unreachable"}), 502
+        if r.status_code != 200:
+            logger.warning("plan %s list answered %d", kind, r.status_code)
+            return jsonify({"error": "plan_refused", "status": r.status_code}), 502
+        return jsonify(r.json())
+
     @app.post("/auth/login")
     def login():
         if not app.config.get("AUTH_DISABLED"):

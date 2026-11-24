@@ -350,17 +350,21 @@ def main():
                   "signer validation is silently OFF in this "
                   "configuration.%s\n" % (YELLOW, OFF))
 
-        # --- 3. plan: concept scope validation (deliberately unauthenticated)
+        # --- 3. plan: concept scope validation, with contract's read key
+        # #1011: plan gates GET /concepts/<guid>, so this edge sends exactly
+        # what scope_validation sends (plan_read_headers, #931). 404 for an
+        # absent concept proves the key was accepted; 401 means the key is
+        # missing from contract's env, 403 that plan refused it.
         if plan_base:
             if not _probe(
                     "scope concept validation (scope_validation)",
                     "plan", "GET",
                     "%s%s" % (plan_base, P_PLAN_CONCEPT % ABSENT),
-                    {"Accept": "application/json"}, expect={404},
-                    note="sent with NO credential on purpose: plan's "
-                         "capability statement marks GET /concepts/<guid> as "
-                         "auth=False. A 401/403 here means plan started "
-                         "requiring auth and this edge broke."):
+                    {"Accept": "application/json",
+                     **scope_validation.plan_read_headers()}, expect={404},
+                    note="sent with contract's read_only plan key. 401 = "
+                         "PLAN_SERVICE_KEY unset in contract's env, 403 = "
+                         "plan refused the key (#1011)."):
                 return 1
         else:
             print("%s[plan] SKIPPED — PLAN_BASE_URL unset%s\n"
