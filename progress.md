@@ -405,3 +405,6 @@ EPS_API_KEY (= today's IPS_API_KEY) to .env and docker-compose up -d api.
 - ips: key scoped `consents:emit` may list/grant/revoke consents (these three routes only). contract: an eps refusal is a counted failure (`failed`, status `error`, reconcile `errors`), no longer a silent empty list.
 - Deployed as overlay, rollback tag `:pre1030`, files `*.pre_eps.<ts>`.
 - Verified in prod without writing: contract key list 200; grant without grantee 400; revoke unknown consent 404; junk key 401; blocks still 403. patient_consents still 0 rows.
+
+## #1011 2026-11-24 (deployed)
+plan.pdhc gated its reads. The editor pickers (/plandefinitions, /concepts) went from a keyless browser fetch to GET /api/v1/plan/<kind> on contract's backend with its #931 key; a refusal is a 502 + toast. Smoke concept edge sends the key. b4c4de2, deployed api+web, 6/6 edges. Suite (CI env) 165 passed / 26 failed, the same 26 fail without the change.
