@@ -247,3 +247,5 @@ Tests: full contract.pdhc suite 94/94 green (was 70/70).
 - app/docs/operator-manual.md, deploy/smoke_siblings.py, deploy/smoke_siblings.sh — name EPS_*; stale host.docker.internal claims removed
 - app/backend/tests/test_eps_env.py (NEW, 11 tests)
 2026-11-24 #1011: app/backend/app/main.py, app/web/dist/index.html, deploy/smoke_siblings.py, app/backend/tests/test_plan_picker_1011.py
+
+- 2026-12-03 app/backend/app/main.py, app/web/dist/index.html, app/backend/tests/test_sso_entry.py — logout ends the sso.pdhc session

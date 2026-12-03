@@ -660,7 +660,9 @@ function renderLogin(errorText) {
   </div></div>`;
 }
 function bindLogin() {}
-function logout() { saveAuth(null, null, null, null); toast("Logged out"); navigate("/"); }
+// Logout must end the sso.pdhc session too, or "Sign in" comes straight back
+// in without credentials (operator 2026-12-03). The backend page does that.
+function logout() { saveAuth(null, null, null, null); window.location.href = API + "/api/v1/auth/logout"; }
 
 // ──────────────────────────────────────────
 // Public content

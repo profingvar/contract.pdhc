@@ -132,3 +132,21 @@ class TestAuthDisabledIsNotADeadEnd:
         c = _client(monkeypatch, auth_disabled=True)
         loc = c.get("/api/v1/auth/login").headers["Location"]
         assert "Auth+disabled" in loc or "Auth%20disabled" in loc, loc
+
+
+# Operator 2026-12-03: "I pressed sign in after logging out on contract and was
+# allowed in without credentials". Logout must end the sso.pdhc session.
+def test_logout_ends_the_SSO_session_too(monkeypatch):
+    c = _client(monkeypatch, auth_disabled=False)
+    r = c.get("/api/v1/auth/logout")
+    assert r.status_code == 200 and r.headers["Cache-Control"] == "no-store"
+    html = r.get_data(as_text=True)
+    assert 'method="post" action="https://sso.test/logout"' in html
+    assert "ssoLogout').submit()" in html
+
+
+def test_the_spa_logout_goes_through_that_page():
+    from pathlib import Path
+    src = (Path(__file__).resolve().parents[2] / "web/dist/index.html").read_text()
+    body = src.split("function logout()", 1)[1].split("\n", 1)[0]
+    assert '"/api/v1/auth/logout"' in body

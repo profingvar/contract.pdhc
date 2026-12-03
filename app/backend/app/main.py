@@ -20,7 +20,7 @@ _ORG_GUID_RE = re.compile(
 
 import requests as http_requests
 
-from flask import Flask, g, jsonify, redirect, request, session
+from flask import Flask, g, jsonify, redirect, render_template_string, request, session
 from flask_cors import CORS
 from flask_jwt_extended import JWTManager, create_access_token, get_jwt, jwt_required
 from flask_limiter import Limiter
@@ -464,9 +464,22 @@ def create_app() -> Flask:
 
     @app.get("/api/v1/auth/logout")
     def sso_logout():
-        """Clear session."""
-        session.pop("sso_state", None)
-        return redirect("/")
+        """Log out HERE and at sso.pdhc (operator 2026-12-03: after Logout,
+        "Sign in" let them straight back in without credentials).
+
+        The SPA's Logout used to drop only its own local JWT, so the browser's
+        sso.pdhc session lived on and the next "Sign in" round-trip came back
+        authenticated with no password. Same fix as dashboard/rosetta/request:
+        a logged-out page that POSTs to sso.pdhc /logout in a hidden frame,
+        which also bumps the user's revocation epoch (#862) so every SSO token
+        of theirs stops validating."""
+        session.clear()
+        base = (app.config.get("SSO_BASE_URL") or "").rstrip("/")
+        sso_logout_url = f"{base}/logout" if base and not app.config.get("AUTH_DISABLED") else ""
+        body = render_template_string(_LOGGED_OUT_PAGE, sso_logout_url=sso_logout_url)
+        resp = app.response_class(body, mimetype="text/html")
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
 
     @app.get("/api/v1/auth/me")
     @jwt_required()
@@ -923,3 +936,16 @@ def create_app() -> Flask:
 
 
 app = create_app()
+
+
+_LOGGED_OUT_PAGE = """<!doctype html>
+<html lang="sv"><head><meta charset="utf-8"><title>Utloggad — contract.pdhc</title>
+<style>body{font-family:system-ui,sans-serif;display:flex;justify-content:center;align-items:center;
+min-height:100vh;margin:0;background:#f5f5f5}.box{text-align:center;background:#fff;padding:2rem 3rem;
+border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.1)}a{color:#2563eb;text-decoration:none;font-weight:600}</style>
+</head><body><div class="box"><h2>Du är utloggad</h2><p><a href="/">Logga in igen</a></p></div>
+{% if sso_logout_url %}<iframe name="sso_frame" style="display:none"></iframe>
+<form id="ssoLogout" method="post" action="{{ sso_logout_url }}" target="sso_frame"></form>
+<script>document.getElementById('ssoLogout').submit();</script>{% endif %}
+</body></html>
+"""
