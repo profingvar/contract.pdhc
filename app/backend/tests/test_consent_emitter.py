@@ -42,8 +42,8 @@ def _set_env(monkeypatch):
     monkeypatch.setenv("AUTH_DISABLED", "true")
     monkeypatch.setenv("FLASK_ENV", "development")  # #350 §5.1 guard
     # The emitter is a noop unless IPS_BASE_URL is set.
-    monkeypatch.setenv("IPS_BASE_URL", "http://ips.test")
-    monkeypatch.setenv("IPS_API_KEY", "test-ips-key")
+    monkeypatch.setenv("EPS_BASE_URL", "http://ips.test")
+    monkeypatch.setenv("EPS_API_KEY", "test-ips-key")
     # Don't fail the contract write because plan.pdhc isn't reachable
     # from the test harness.
     monkeypatch.setenv("STRICT_SCOPE_CONCEPTS", "false")

@@ -249,3 +249,5 @@ Tests: full contract.pdhc suite 94/94 green (was 70/70).
 2026-11-24 #1011: app/backend/app/main.py, app/web/dist/index.html, deploy/smoke_siblings.py, app/backend/tests/test_plan_picker_1011.py
 
 - 2026-12-03 app/backend/app/main.py, app/web/dist/index.html, app/backend/tests/test_sso_entry.py — logout ends the sso.pdhc session
+
+- 2026-12-04 #1028 (phase 4 of #1015): eps_env reads EPS_* only - the IPS_* fallback is removed; tests flipped to "the old name is never read"; .env.example note

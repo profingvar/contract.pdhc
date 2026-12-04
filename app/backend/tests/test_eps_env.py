@@ -56,16 +56,18 @@ def test_helper_new_name_wins(monkeypatch):
     assert eps_env("API_KEY") == NEW_KEY
 
 
-def test_helper_old_name_still_works(monkeypatch):
+# Phase 4 (#1028, 2026-12-04): the IPS_* fallback is REMOVED. Each test that
+# proved the old name still worked now proves the old name is never read.
+def test_helper_old_name_is_never_read(monkeypatch):
     monkeypatch.setenv("IPS_API_KEY", OLD_KEY)
-    assert eps_env("API_KEY") == OLD_KEY
+    assert eps_env("API_KEY") == ""
 
 
-def test_helper_blank_new_name_falls_back(monkeypatch):
+def test_helper_blank_new_name_does_not_fall_back(monkeypatch):
     # docker-compose `EPS_API_KEY: ${EPS_API_KEY:-}` delivers an absent key as "".
     monkeypatch.setenv("EPS_API_KEY", "")
     monkeypatch.setenv("IPS_API_KEY", OLD_KEY)
-    assert eps_env("API_KEY") == OLD_KEY
+    assert eps_env("API_KEY") == ""
 
 
 def test_helper_both_unset_returns_the_callers_default():
@@ -83,11 +85,12 @@ def test_config_new_names_win(monkeypatch):
     assert (c.IPS_BASE_URL, c.IPS_API_KEY) == (NEW_URL, NEW_KEY)
 
 
-def test_config_old_names_still_work(monkeypatch):
+def test_config_old_names_are_never_read(monkeypatch):
     monkeypatch.setenv("IPS_BASE_URL", OLD_URL)
     monkeypatch.setenv("IPS_API_KEY", OLD_KEY)
     c = _fresh_config()
-    assert (c.IPS_BASE_URL, c.IPS_API_KEY) == (OLD_URL, OLD_KEY)
+    assert OLD_URL not in (c.IPS_BASE_URL, c.IPS_API_KEY)
+    assert OLD_KEY not in (c.IPS_BASE_URL, c.IPS_API_KEY)
 
 
 def test_config_both_unset_is_empty_so_consent_emission_stays_a_noop():
@@ -113,13 +116,16 @@ def test_resolver_new_names_win(app, monkeypatch):
         assert sr._ips_headers()["Authorization"] == f"ApiKey {NEW_KEY}"
 
 
-def test_resolver_old_names_still_work(app, monkeypatch):
+def test_resolver_never_reads_the_old_names(app, monkeypatch):
     from app import signer_resolver as sr
-    monkeypatch.setenv("IPS_BASE_URL", OLD_URL)
-    monkeypatch.setenv("IPS_API_KEY", OLD_KEY)
+    # Values that exist ONLY in the old env names: the suite's app.config
+    # legitimately carries IPS_BASE_URL = OLD_URL as a config KEY.
+    only_old_url, only_old_key = "http://only-in-ips-env.test", "z" * 40
+    monkeypatch.setenv("IPS_BASE_URL", only_old_url)
+    monkeypatch.setenv("IPS_API_KEY", only_old_key)
     with app.app_context():
-        assert sr._ips_base() == OLD_URL
-        assert sr._ips_headers()["Authorization"] == f"ApiKey {OLD_KEY}"
+        assert sr._ips_base() != only_old_url
+        assert only_old_key not in sr._ips_headers().get("Authorization", "")
 
 
 def test_resolver_both_unset_falls_through_to_app_config(app):

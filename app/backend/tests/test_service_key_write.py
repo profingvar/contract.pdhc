@@ -31,7 +31,7 @@ def _env(monkeypatch, tmp_path):
     monkeypatch.setenv("FLASK_ENV", "development")
     monkeypatch.setenv("STRICT_SCOPE_CONCEPTS", "false")
     monkeypatch.setenv("STRICT_SIGNER_VALIDATION", "false")
-    monkeypatch.setenv("IPS_BASE_URL", "")
+    monkeypatch.setenv("EPS_BASE_URL", "")
 
 
 @pytest.fixture()

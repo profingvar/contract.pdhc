@@ -55,7 +55,7 @@ def _set_env(monkeypatch):
     # IPS_BASE_URL and STRICT_SIGNER_VALIDATION, which then breaks
     # sibling tests that expect their per-fixture env to take effect.
     # Set the same values sibling tests expect.
-    monkeypatch.setenv("IPS_BASE_URL", "http://ips.test")
+    monkeypatch.setenv("EPS_BASE_URL", "http://ips.test")
     monkeypatch.setenv("STRICT_SIGNER_VALIDATION", "false")
     monkeypatch.setenv("STRICT_SCOPE_CONCEPTS", "false")
 

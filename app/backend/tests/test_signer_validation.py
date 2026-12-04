@@ -46,7 +46,7 @@ def _set_env(monkeypatch):
     monkeypatch.setenv("STRICT_SCOPE_CONCEPTS", "false")
     # By default keep IPS resolution off so tests focus on shape +
     # local-user resolution. Specific tests opt in.
-    monkeypatch.setenv("IPS_BASE_URL", "")
+    monkeypatch.setenv("EPS_BASE_URL", "")
     # Default strict; specific tests opt out.
     monkeypatch.setenv("STRICT_SIGNER_VALIDATION", "true")
 
@@ -250,7 +250,7 @@ class TestPatientReferenceResolution:
     def test_ips_returns_404_rejects_contract(
         self, app, client, admin_token, monkeypatch,
     ):
-        monkeypatch.setenv("IPS_BASE_URL", "http://ips.test")
+        monkeypatch.setenv("EPS_BASE_URL", "http://ips.test")
         fake = MagicMock()
         fake.status_code = 404
         with patch(
@@ -274,7 +274,7 @@ class TestPatientReferenceResolution:
     def test_ips_returns_200_accepts_contract(
         self, app, client, admin_token, monkeypatch,
     ):
-        monkeypatch.setenv("IPS_BASE_URL", "http://ips.test")
+        monkeypatch.setenv("EPS_BASE_URL", "http://ips.test")
         fake = MagicMock()
         fake.status_code = 200
         fake.json.return_value = {"resourceType": "Patient"}
@@ -294,7 +294,7 @@ class TestPatientReferenceResolution:
     def test_strict_off_downgrades_404(
         self, app, client, admin_token, monkeypatch,
     ):
-        monkeypatch.setenv("IPS_BASE_URL", "http://ips.test")
+        monkeypatch.setenv("EPS_BASE_URL", "http://ips.test")
         monkeypatch.setenv("STRICT_SIGNER_VALIDATION", "false")
         fake = MagicMock()
         fake.status_code = 404
@@ -315,7 +315,7 @@ class TestPatientReferenceResolution:
     def test_network_error_in_strict_mode_rejects(
         self, app, client, admin_token, monkeypatch,
     ):
-        monkeypatch.setenv("IPS_BASE_URL", "http://ips.test")
+        monkeypatch.setenv("EPS_BASE_URL", "http://ips.test")
         import requests as http_requests
         with patch(
             "app.signer_resolver.http_requests.get",
@@ -490,8 +490,8 @@ class TestIpsWireShape:
             return _Resp(200)
 
         monkeypatch.setattr(signer_resolver.http_requests, "get", fake_get)
-        monkeypatch.setenv("IPS_BASE_URL", "http://ips.test")
-        monkeypatch.setenv("IPS_API_KEY", "k" * 64)
+        monkeypatch.setenv("EPS_BASE_URL", "http://ips.test")
+        monkeypatch.setenv("EPS_API_KEY", "k" * 64)
 
         with app.app_context():
             reason = signer_resolver._resolve_patient("abc-123", strict=True)
@@ -518,8 +518,8 @@ class TestIpsWireShape:
             return _Resp(200)
 
         monkeypatch.setattr(signer_resolver.http_requests, "get", fake_get)
-        monkeypatch.setenv("IPS_BASE_URL", "http://ips.test")
-        monkeypatch.setenv("IPS_API_KEY", "secret-key-value")
+        monkeypatch.setenv("EPS_BASE_URL", "http://ips.test")
+        monkeypatch.setenv("EPS_API_KEY", "secret-key-value")
 
         with app.app_context():
             signer_resolver._resolve_patient("abc-123", strict=True)
@@ -546,8 +546,8 @@ class TestIpsWireShape:
             return _Resp(200)
 
         monkeypatch.setattr(signer_resolver.http_requests, "get", fake_get)
-        monkeypatch.setenv("IPS_BASE_URL", "http://ips.test")
-        monkeypatch.delenv("IPS_API_KEY", raising=False)
+        monkeypatch.setenv("EPS_BASE_URL", "http://ips.test")
+        monkeypatch.delenv("EPS_API_KEY", raising=False)
 
         with app.app_context():
             app.config.pop("IPS_API_KEY", None)

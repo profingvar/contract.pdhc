@@ -45,8 +45,8 @@ def _set_env(monkeypatch):
     monkeypatch.setenv("INTERNAL_SERVICE_KEY", "test-service-key-12345")
     monkeypatch.setenv("AUTH_DISABLED", "true")
     monkeypatch.setenv("FLASK_ENV", "development")  # #350 §5.1 guard
-    monkeypatch.setenv("IPS_BASE_URL", "http://ips.test")
-    monkeypatch.setenv("IPS_API_KEY", "test-ips-key")
+    monkeypatch.setenv("EPS_BASE_URL", "http://ips.test")
+    monkeypatch.setenv("EPS_API_KEY", "test-ips-key")
     monkeypatch.setenv("STRICT_SCOPE_CONCEPTS", "false")
     monkeypatch.setenv("STRICT_SIGNER_VALIDATION", "false")
 
