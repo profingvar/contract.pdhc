@@ -50,14 +50,11 @@ services:
       PUBLIC_WEB_URL: ${PUBLIC_WEB_URL:-https://contract.pdhc.se}
       INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY:-}
       REQUEST_BASE_URL: ${REQUEST_BASE_URL:-http://host.docker.internal:9060}
-      # #1020 (epic #1015): ips.pdhc becomes eps.pdhc. The app reads EPS_* first
-      # and the deprecated IPS_* only when the EPS_* value is blank, so both
-      # are passed through until every .env carries EPS_*. This service lists
-      # its env explicitly (no env_file), so a key missing here never arrives.
+      # #1020/#1028 (epic #1015): ips.pdhc is eps.pdhc and the app reads EPS_*
+      # only. This service lists its env explicitly (no env_file), so a key
+      # missing here never arrives.
       EPS_BASE_URL: ${EPS_BASE_URL:-}
       EPS_API_KEY: ${EPS_API_KEY:-}
-      IPS_BASE_URL: ${IPS_BASE_URL:-}
-      IPS_API_KEY: ${IPS_API_KEY:-}
       APP_VERSION: ${APP_VERSION:-dev}
       # #931: read_only service key plan.pdhc issues to contract.pdhc. Empty =
       # the concept lookup goes out unauthenticated, as before #931.
