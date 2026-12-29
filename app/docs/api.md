@@ -88,7 +88,7 @@ Authenticate and receive a JWT token.
 
 ```json
 {
-  "access_token": "eyJhbGciOiJIUzI1NiIs...",
+  "access_token": "<jwt-access-token>",
   "role": "admin"
 }
 ```
@@ -379,6 +379,7 @@ X-Service-Key: <internal-service-key>
 - On `status: completed`, all `obligatory_return` concepts must be present
 - On `status: in-progress`, obligatory check is skipped
 - **Contract `status` must be `executed`** for any submission to be accepted; `negotiable`, `terminated`, or `revoked` (or any other code) cause the submission to be rejected
+- contract.pdhc returns an empty scope for `cancelled`, `terminated`, `revoked`, `negotiable`, `disputed`, `rejected`, `entered-in-error`, and after `period.end`
 - If no scope is defined (empty `return_scope`), all concepts are permitted
 
 ---

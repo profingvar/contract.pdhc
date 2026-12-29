@@ -8,6 +8,8 @@ app/.venv/
 # Environment / secrets
 .env
 *.env.local
+.env.bak*
+.env.tmp
 
 # Docker
 app/backend/app/__pycache__/

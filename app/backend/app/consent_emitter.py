@@ -1,20 +1,27 @@
 """Auto-emit PatientConsent on contract.pdhc lifecycle events (#231).
 
-When a contract is signed (status executed / executable / offered /
-renewed) and has a patient in ``signer[]``, post a PatientConsent
+When a contract is in force (status executed / renewed -- an offer or an
+executable draft is not yet an agreement) and has a patient in ``signer[]``, post a PatientConsent
 row to ips.pdhc. The consent's ``grantee_caregiver_guid`` is the
 contract's provider org (extracted from ``party[role=provider]``);
 its ``granted_via='contract'``; its ``contract_guid`` is the linkback;
 and ``expires_at`` mirrors the contract's ``period.end`` when present.
 
-When the contract is cancelled / terminated / revoked / deleted, the
-revoke path POSTs to the consent's revoke endpoint with a reason
+When the contract is cancelled / terminated / revoked / rejected /
+entered-in-error / deleted, or a patient signer or provider org is removed
+on update, the revoke path POSTs to the consent's revoke endpoint with a reason
 linking back to this contract.
 
-Idempotency: before posting a grant, GET the patient's active
-consents and skip when one already names this ``contract_guid`` and
-this grantee. Re-signing the same contract (PUT to the same id) is
-therefore a no-op for ANY patient/grantee pair that's already covered.
+Idempotency: before posting a grant, GET the patient's consents
+(including revoked ones) and skip when an active one already names this
+``contract_guid`` and this grantee. Re-signing the same contract (PUT to
+the same id) is therefore a no-op for ANY patient/grantee pair that's
+already covered.
+
+A revoked consent for the same contract + grantee also blocks the grant,
+unless this service revoked it (reason starts with one of
+``_OWN_REVOKE_REASONS``): a patient's own revocation must never be undone
+by a later write or by ``reconcile-consents``.
 
 Best-effort: HTTP failures are logged at WARNING and swallowed so a
 flaky IPS doesn't break the contract write. The contract author
@@ -25,6 +32,7 @@ path.
 from __future__ import annotations
 
 import logging
+from datetime import datetime, timezone
 from typing import Iterable, Optional
 
 import requests as http_requests
@@ -35,10 +43,19 @@ log = logging.getLogger(__name__)
 
 
 _LIFECYCLE_GRANT_STATUSES = (
-    "executed", "executable", "offered", "renewed",
+    "executed", "renewed",
 )
 _LIFECYCLE_REVOKE_STATUSES = (
-    "cancelled", "terminated", "revoked",
+    "cancelled", "terminated", "revoked", "rejected", "entered-in-error",
+)
+
+# Prefixes of the revoke reasons written by this service. Anything else
+# (a patient's own words, or no reason at all) is someone else's decision.
+_OWN_REVOKE_REASONS = (
+    "contract_status:",
+    "reconcile:contract_status:",
+    "contract_deleted:",
+    "contract_party_removed:",
 )
 
 
@@ -130,8 +147,42 @@ def _ips_headers() -> dict:
     return h
 
 
-def _list_active_consents(patient_guid: str) -> Optional[list[dict]]:
-    """Active consents, or ``None`` when eps did not answer 200.
+def _norm(guid) -> str:
+    """GUIDs compare case-insensitively (eps returns them lower-case)."""
+    return str(guid or "").lower()
+
+
+def _is_revoked(consent: dict) -> bool:
+    return bool(consent.get("revoked_at"))
+
+
+def _is_active(consent: dict) -> bool:
+    # eps reports is_active=False for expired as well as revoked rows.
+    return not _is_revoked(consent) and consent.get("is_active") is not False
+
+
+def _blocks_regrant(consent: dict) -> bool:
+    """True for a revocation this service did not make (e.g. the patient's)."""
+    if not _is_revoked(consent):
+        return False
+    reason = consent.get("revoked_reason") or ""
+    return not reason.startswith(_OWN_REVOKE_REASONS)
+
+
+def _is_past(iso: Optional[str]) -> bool:
+    if not iso:
+        return False
+    try:
+        end = datetime.fromisoformat(iso.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if end.tzinfo is None:
+        end = end.replace(tzinfo=timezone.utc)
+    return end <= datetime.now(timezone.utc)
+
+
+def _list_consents(patient_guid: str) -> Optional[list[dict]]:
+    """All consents, revoked and expired included, or ``None`` when eps did not answer 200.
 
     #1030: this used to return ``[]`` on ANY failure, so a 403 read as
     "this patient has no consents" -- the emitter then posted into the same
@@ -144,7 +195,7 @@ def _list_active_consents(patient_guid: str) -> Optional[list[dict]]:
     try:
         r = http_requests.get(
             f"{base}/api/v1/patients/{patient_guid}/consents",
-            params={"active": "true"},
+            params={"active": "false"},
             headers=_ips_headers(),
             timeout=5,
         )
@@ -243,9 +294,12 @@ def emit_patient_consents(contract_resource: dict) -> dict:
       - No patient signers -> noop.
       - No provider orgs -> noop (nothing to grant TO).
       - IPS_BASE_URL missing -> noop (local dev).
-      - For each (patient, grantee) cross-product: check active consents;
-        if a row with the same ``contract_guid`` already exists for that
-        grantee, skip; otherwise POST.
+      - ``period.end`` already passed -> noop (an expired grant would be
+        re-posted by every reconcile run).
+      - For each (patient, grantee) cross-product: check the consents; if a
+        row with the same ``contract_guid`` for that grantee is active, or
+        was revoked by someone other than this service, skip; otherwise
+        POST.
     """
     summary = {
         "posted": 0, "skipped": 0, "attempted": 0, "failed": 0,
@@ -264,12 +318,14 @@ def emit_patient_consents(contract_resource: dict) -> dict:
 
     contract_guid = contract_resource.get("id", "")
     expires_at = _extract_expires_at(contract_resource)
+    if _is_past(expires_at):
+        return summary
     note = f"contract={contract_guid}"
 
     summary["status"] = "ok"
     for patient_guid in patients:
-        active = _list_active_consents(patient_guid)
-        if active is None:
+        consents = _list_consents(patient_guid)
+        if consents is None:
             # Cannot tell what exists, so do not post blind; the hourly
             # reconcile retries. Counted, so the failure is visible (#1030).
             summary["failed"] += 1
@@ -277,9 +333,10 @@ def emit_patient_consents(contract_resource: dict) -> dict:
         for grantee in grantees:
             summary["attempted"] += 1
             already = any(
-                (c.get("contract_guid") == contract_guid)
-                and (c.get("grantee_caregiver_guid") == grantee)
-                for c in active
+                _norm(c.get("contract_guid")) == _norm(contract_guid)
+                and _norm(c.get("grantee_caregiver_guid")) == _norm(grantee)
+                and (_is_active(c) or _blocks_regrant(c))
+                for c in consents
             )
             if already:
                 summary["skipped"] += 1
@@ -300,35 +357,78 @@ def emit_patient_consents(contract_resource: dict) -> dict:
     return summary
 
 
+def revoke_removed_parties(old_resource: dict, new_resource: dict) -> dict:
+    """Revoke consents for patient signers / provider orgs that an update
+    removed. ``old_resource`` is the contract as stored before the write."""
+    contract_guid = new_resource.get("id", "")
+    reason = f"contract_party_removed:{contract_guid}"
+    old_patients = _extract_patient_signers(old_resource)
+    new_patients = _extract_patient_signers(new_resource)
+    gone_patients = [p for p in old_patients if p not in new_patients]
+    gone_grantees = (
+        {_norm(g) for g in _extract_provider_org_guids(old_resource)}
+        - {_norm(g) for g in _extract_provider_org_guids(new_resource)}
+    )
+    summaries = {}
+    if gone_patients:
+        summaries["patients"] = revoke_patient_consents(
+            new_resource, reason=reason, patients=gone_patients,
+        )
+    if gone_grantees:
+        summaries["providers"] = revoke_patient_consents(
+            new_resource, reason=reason, grantees=gone_grantees,
+            patients=[p for p in old_patients if p in new_patients],
+        )
+    return summaries
+
+
 def revoke_patient_consents(
     contract_resource: dict, *, reason: str,
+    patients: Optional[Iterable[str]] = None,
+    grantees: Optional[Iterable[str]] = None,
+    keep_grantees: Optional[Iterable[str]] = None,
 ) -> dict:
     """Revoke every consent on ips.pdhc whose ``contract_guid`` matches.
+
+    ``patients`` overrides the contract's patient signers; ``grantees``
+    limits the revocation to those grantees, ``keep_grantees`` spares them.
 
     Used by:
       - status flip into ``_LIFECYCLE_REVOKE_STATUSES`` (update path)
       - DELETE /fhir/Contract/<guid>
+      - a patient signer or provider org removed on update
     """
     summary = {
         "revoked": 0, "attempted": 0, "failed": 0, "status": "noop",
     }
     if not _ips_base():
         return summary
-    patients = _extract_patient_signers(contract_resource)
+    if patients is None:
+        patients = _extract_patient_signers(contract_resource)
     if not patients:
         return summary
     contract_guid = contract_resource.get("id", "")
+    if grantees is not None:
+        grantees = {_norm(g) for g in grantees}
+    if keep_grantees is not None:
+        keep_grantees = {_norm(g) for g in keep_grantees}
 
     summary["status"] = "ok"
     for patient_guid in patients:
-        active = _list_active_consents(patient_guid)
-        if active is None:
+        consents = _list_consents(patient_guid)
+        if consents is None:
             # A failed list must not read as "nothing to revoke": the
             # consent would outlive its contract unnoticed (#1030).
             summary["failed"] += 1
             continue
-        for c in active:
-            if c.get("contract_guid") != contract_guid:
+        for c in consents:
+            if (_norm(c.get("contract_guid")) != _norm(contract_guid)
+                    or not _is_active(c)):
+                continue
+            grantee = _norm(c.get("grantee_caregiver_guid"))
+            if grantees is not None and grantee not in grantees:
+                continue
+            if keep_grantees is not None and grantee in keep_grantees:
                 continue
             consent_guid = c.get("guid")
             if not consent_guid:

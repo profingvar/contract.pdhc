@@ -408,3 +408,11 @@ EPS_API_KEY (= today's IPS_API_KEY) to .env and docker-compose up -d api.
 
 ## #1011 2026-11-24 (deployed)
 plan.pdhc gated its reads. The editor pickers (/plandefinitions, /concepts) went from a keyless browser fetch to GET /api/v1/plan/<kind> on contract's backend with its #931 key; a refusal is a 502 + toast. Smoke concept edge sends the key. b4c4de2, deployed api+web, 6/6 edges. Suite (CI env) 165 passed / 26 failed, the same 26 fail without the change.
+
+## 2026-12-29 — QC wave 2 hardening (branch fix/qc-wave2-hardening, NOT deployed, not pushed)
+
+- Only SSO `is_su_admin` maps to `admin`; professionals are readers. onboard.pdhc keeps `X-Service-Key` on POST. GET stays public.
+- Consents: granted on `executed`/`renewed` only; revoked also on `rejected`, `entered-in-error` and party removal; a patient's revocation is never re-granted.
+- `/scope` empty for inactive statuses and after `period.end`; `ProxyFix`; compose passes six more .env keys.
+- Web editor merges into the stored contract instead of rebuilding it; quote escaping; no ids in inline handlers.
+- Tests, per file: test_qc_wave2 37 passed; all others pass except two failures present before this change (test_eps_env compose check still expects IPS_*; test_provider_ref_guard needs env vars to collect). Full-suite run: the same 27 failures before and after (Config freezes env at first import).

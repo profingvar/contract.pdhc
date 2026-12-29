@@ -221,7 +221,7 @@ def _signed_contract(
     status="executed",
     patients=("pat-a",),
     providers=("org-A",),
-    period_end="2026-12-31T23:59:59Z",
+    period_end="2099-12-31T23:59:59Z",
 ):
     return {
         "resourceType": "Contract",
@@ -271,7 +271,7 @@ class TestEmitConsents:
         assert body["grantee_caregiver_guid"] == "org-A"
         assert body["granted_via"] == "contract"
         assert body["contract_guid"] == "c-1"
-        assert body["expires_at"] == "2026-12-31T23:59:59Z"
+        assert body["expires_at"] == "2099-12-31T23:59:59Z"
 
     def test_multi_signer_emits_per_patient_per_grantee(
         self, app, mock_ips,

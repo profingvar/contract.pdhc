@@ -23,7 +23,7 @@
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 body {
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  background: var(--bg); color: var(--text); line-height: 1.6; font-size: 12px;
+  background: var(--bg); color: var(--text); line-height: 1.6; font-size: 15px;
 }
 a { color: var(--primary); text-decoration: none; }
 a:hover { color: var(--primary-dark); text-decoration: underline; }
@@ -126,8 +126,9 @@ tr.clickable { cursor: pointer; }
   border-radius: 5px; font-size: 1em; font-family: inherit; color: var(--text);
   background: var(--card-bg); transition: border-color 0.2s;
 }
-.form-control:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 2px rgba(37,99,235,0.1); }
+.form-control:focus { border-color: var(--primary); box-shadow: 0 0 0 2px rgba(37,99,235,0.1); }
 select.form-control { appearance: auto; }
+.form-control:focus-visible, .search-bar input:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
 .form-row-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1rem; }
 @media (max-width: 640px) { .form-row, .form-row-3 { grid-template-columns: 1fr; } }
@@ -188,7 +189,7 @@ code { background: var(--code-bg); padding: 0.1rem 0.3rem; border-radius: 3px; f
   width: 100%; padding: 0.3rem 0.5rem; border: 1px solid var(--border);
   border-radius: 5px; font-size: 1em; font-family: inherit; color: var(--text);
 }
-.search-bar input:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 2px rgba(37,99,235,0.1); }
+.search-bar input:focus { border-color: var(--primary); box-shadow: 0 0 0 2px rgba(37,99,235,0.1); }
 
 /* Icons */
 i[data-lucide] { width: 1rem; height: 1rem; stroke-width: 1.5; }
@@ -346,7 +347,25 @@ function ssoRedirect(intendedRoute) {
   } catch (e) { /* private mode — the handshake still works, `next` is lost */ }
   window.location.assign(SSO_LOGIN_URL);
 }
-function esc(s) { const d = document.createElement("div"); d.textContent = s; return d.innerHTML; }
+// Safe in element content AND in quoted attribute values.
+const ESC_MAP = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+function esc(s) { return String(s ?? "").replace(/[&<>"']/g, ch => ESC_MAP[ch]); }
+// One URL path segment for a Contract id (which may come from the address bar).
+function seg(id) {
+  let raw = String(id);
+  try { raw = decodeURIComponent(raw); } catch (e) { /* not encoded */ }
+  return encodeURIComponent(raw);
+}
+// Contract ids are data, never script: buttons carry them in data-id and this
+// one listener dispatches, so no id is ever written into an inline handler.
+document.addEventListener("click", e => {
+  const el = e.target.closest("[data-act]");
+  if (!el) return;
+  const { act, id } = el.dataset;
+  if (act === "view") navigate("/contracts/" + seg(id));
+  else if (act === "edit") navigate("/contracts/edit/" + seg(id));
+  else if (act === "delete") deleteContract(id, el.dataset.title);
+});
 
 // SSO callback: check URL for sso_token or sso_error
 (function handleSsoCallback() {
@@ -625,7 +644,7 @@ function renderNav() {
 
   const displayName = state.email || state.userType || "user";
   const user = auth
-    ? `<div class="nav-user"><span>${esc(displayName)}</span><span class="role-tag">${state.role}</span><button onclick="logout()">Logout</button></div>`
+    ? `<div class="nav-user"><span>${esc(displayName)}</span><span class="role-tag">${esc(state.role)}</span><button onclick="logout()">Logout</button></div>`
     : `<div class="nav-user"><a href="${SSO_LOGIN_URL}" style="color:rgba(255,255,255,0.9)">Sign in</a></div>`;
 
   return `<nav>
@@ -679,7 +698,7 @@ async function bindPublic(route) {
   if (route === "/docs" || route === "/api") return;
   if (route.startsWith("/contracts/") && route !== "/contracts") {
     const guid = route.split("/contracts/")[1];
-    const r = await api("/fhir/Contract/" + guid);
+    const r = await api("/fhir/Contract/" + seg(guid));
     const el = document.getElementById("pub-detail");
     if (!el) return;
     el.innerHTML = r.ok ? renderDetailContent(r.json) : '<div class="empty">Contract not found</div>';
@@ -730,11 +749,11 @@ function renderTable(contracts) {
       const provider = getParty(c, "provider") || "—";
       const topics = getTopics(c);
       const servicesHtml = topics.length ? topics.length + " service" + (topics.length > 1 ? "s" : "") : "—";
-      const period = fmtDate(c.period?.start) + " — " + fmtDate(c.period?.end);
-      return `<tr class="clickable" onclick="navigate('/contracts/${c.id}')">
+      const period = esc(fmtDate(c.period?.start) + " — " + fmtDate(c.period?.end));
+      return `<tr class="clickable" data-act="view" data-id="${esc(c.id)}">
         <td><strong>${esc(title)}</strong></td><td>${esc(requester)}</td><td>${esc(provider)}</td>
         <td>${servicesHtml}</td><td>${statusBadge(c.status)}</td><td style="white-space:nowrap">${period}</td>
-        ${admin ? `<td class="text-right"><button class="btn btn-sm btn-secondary" onclick="event.stopPropagation();navigate('/contracts/edit/${c.id}')"><i data-lucide="pencil"></i></button> <button class="btn btn-sm btn-danger" onclick="event.stopPropagation();deleteContract('${c.id}')"><i data-lucide="trash-2"></i></button></td>` : ''}
+        ${admin ? `<td class="text-right"><button class="btn btn-sm btn-secondary" data-act="edit" data-id="${esc(c.id)}" aria-label="Edit contract ${esc(title)}" title="Edit"><i data-lucide="pencil" aria-hidden="true"></i></button> <button class="btn btn-sm btn-danger" data-act="delete" data-id="${esc(c.id)}" data-title="${esc(title)}" aria-label="Delete contract ${esc(title)}" title="Delete"><i data-lucide="trash-2" aria-hidden="true"></i></button></td>` : ''}
       </tr>`;
     }).join("")}</tbody></table></div>`;
   icons();
@@ -746,8 +765,8 @@ function renderTable(contracts) {
 function renderDetail(guid) {
   return `<div class="page-header">
     <div class="btn-group"><button class="btn btn-sm btn-secondary" onclick="navigate('/contracts')"><i data-lucide="arrow-left"></i> Back</button>
-    ${isAdmin() ? `<button class="btn btn-sm btn-primary" onclick="navigate('/contracts/edit/${guid}')"><i data-lucide="pencil"></i> Edit</button>
-    <button class="btn btn-sm btn-danger" onclick="deleteContract('${guid}')"><i data-lucide="trash-2"></i> Delete</button>` : ''}
+    ${isAdmin() ? `<button class="btn btn-sm btn-primary" data-act="edit" data-id="${esc(guid)}"><i data-lucide="pencil"></i> Edit</button>
+    <button class="btn btn-sm btn-danger" data-act="delete" data-id="${esc(guid)}"><i data-lucide="trash-2"></i> Delete</button>` : ''}
     </div></div>
   <div class="card" id="detail-card"><div class="empty">Loading...</div></div>`;
 }
@@ -771,8 +790,8 @@ function renderDetailContent(c) {
       <div class="detail-label">Contact (Req)</div><div class="detail-value">${esc(getPartyPerson(c, "payer") || "To whom it may concern")}</div>
       <div class="detail-label">Contact (Prov)</div><div class="detail-value">${esc(getPartyPerson(c, "provider") || "To whom it may concern")}</div>
       <div class="detail-label">Services</div><div class="detail-value">${topicsHtml}</div>
-      <div class="detail-label">Period</div><div class="detail-value">${fmtDate(c.period?.start)} — ${fmtDate(c.period?.end)}</div>
-      <div class="detail-label">Issued</div><div class="detail-value">${fmtDate(c.issued)}</div>
+      <div class="detail-label">Period</div><div class="detail-value">${esc(fmtDate(c.period?.start))} — ${esc(fmtDate(c.period?.end))}</div>
+      <div class="detail-label">Issued</div><div class="detail-value">${esc(fmtDate(c.issued))}</div>
       <div class="detail-label">Comments</div><div class="detail-value">${esc(c.note || "—")}</div>
       <div class="detail-label">ID</div><div class="detail-value"><code>${esc(c.id || "—")}</code></div>
     </div>
@@ -837,7 +856,7 @@ function renderEditor(guid) {
         <div class="text-muted">Loading plan definitions...</div>
       </div>
     </div>
-    <div class="form-group"><label>Allowed Observation Concepts <span style="font-weight:normal;color:var(--text-muted)">(in addition to those in the contracted PlanDefinitions — providers can only report concepts in the union of PlanDefinition concepts and these)</span></label>
+    <div class="form-group"><label>Allowed Observation Concepts <span style="font-weight:normal;color:var(--text-muted)">(optional return concepts. Only the concepts stored on the contract form its published scope; concepts in the contracted PlanDefinitions are not added automatically. A contract with no concepts at all sets no concept restriction.)</span></label>
       <div id="ed-concepts" style="border:1px solid var(--border);border-radius:5px;padding:0.5rem;max-height:200px;overflow-y:auto;background:var(--card-bg)">
         <div class="text-muted">Loading concepts...</div>
       </div>
@@ -853,7 +872,7 @@ function renderEditor(guid) {
     <div class="btn-group">
       <button class="btn btn-primary" id="ed-save"><i data-lucide="save"></i> ${isEdit ? "Update" : "Create"}</button>
       <button class="btn btn-secondary" onclick="navigate('/contracts')">Cancel</button>
-      ${isEdit ? `<button class="btn btn-danger" style="margin-left:auto" onclick="deleteContract('${guid}')"><i data-lucide="trash-2"></i> Delete</button>` : ""}
+      ${isEdit ? `<button class="btn btn-danger" style="margin-left:auto" data-act="delete" data-id="${esc(guid)}"><i data-lucide="trash-2"></i> Delete</button>` : ""}
     </div>
   </div>`;
 }
@@ -909,14 +928,15 @@ async function bindEditor(guid) {
   }
 
   // If editing, load existing contract
+  let original = null;
   if (guid) {
-    const r = await api("/fhir/Contract/" + guid);
+    const r = await api("/fhir/Contract/" + seg(guid));
     if (!r.ok) { toast("Contract not found", "error"); navigate("/contracts"); return; }
-    const c = r.json;
+    const c = original = r.json;
     const $ = id => document.getElementById(id);
     if (c.title) $("ed-title").value = c.title;
     if (c.name) $("ed-name").value = c.name;
-    if (c.status) $("ed-status").value = c.status;
+    selectValue("ed-status", c.status);
     // Compliance + provider-data extensions
     $("ed-legally-ok").checked     = !!extGet(c, EXT_LEGALLY_OK);
     $("ed-pub-exists").checked     = !!extGet(c, EXT_PUB_EXISTS);
@@ -932,16 +952,14 @@ async function bindEditor(guid) {
     const payerRef = getPartyRef(c, "payer");
     const provRef = getPartyRef(c, "provider");
     if (payerRef) {
-      $("ed-payer").value = payerRef;
+      selectValue("ed-payer", payerRef, getParty(c, "payer"));
       await loadOrgMembers(payerRef, "ed-payer-person");
-      const payerPerson = getPartyPersonRef(c, "payer");
-      if (payerPerson) $("ed-payer-person").value = payerPerson;
+      selectValue("ed-payer-person", getPartyPersonRef(c, "payer"), getPartyPerson(c, "payer"));
     }
     if (provRef) {
-      $("ed-provider").value = provRef;
+      selectValue("ed-provider", provRef, getParty(c, "provider"));
       await loadOrgMembers(provRef, "ed-provider-person");
-      const provPerson = getPartyPersonRef(c, "provider");
-      if (provPerson) $("ed-provider-person").value = provPerson;
+      selectValue("ed-provider-person", getPartyPersonRef(c, "provider"), getPartyPerson(c, "provider"));
     }
     // Set topic checkboxes
     if (c.topic && c.topic.length) {
@@ -950,47 +968,42 @@ async function bindEditor(guid) {
         if (selectedIds.includes(cb.value)) cb.checked = true;
       });
     }
-    // Pre-check allowed concept boxes from term[] return_scope/optional_return
-    if (Array.isArray(c.term)) {
-      const returnTerm = c.term.find(t => (t.type && t.type.text) === "return_scope");
-      if (returnTerm && Array.isArray(returnTerm.asset)) {
-        const guids = new Set();
-        returnTerm.asset.forEach(a => {
-          (a.typeReference || []).forEach(r => {
-            const m = (r.reference || "").match(/\/concepts\/([0-9a-f-]{36})$/i);
-            if (m) guids.add(m[1]);
-          });
-        });
-        document.querySelectorAll(".concept-check").forEach(cb => {
-          if (guids.has(cb.value)) cb.checked = true;
-        });
-      }
-    }
+    // Concept boxes: optional returns are editable; obligatory returns are
+    // shown ticked and locked (this form does not edit them).
+    const assets = (c.term || []).find(t => termType(t) === "return_scope")?.asset || [];
+    const idsOf = type => new Set(assets.filter(a => assetType(a) === type)
+      .flatMap(a => a.typeReference || []).map(conceptId));
+    const optional = idsOf("optional_return"), obligatory = idsOf("obligatory_return");
+    document.querySelectorAll(".concept-check").forEach(cb => {
+      const id = cb.value.toLowerCase();
+      if (obligatory.has(id)) {
+        cb.checked = cb.disabled = true;
+        cb.parentElement.append(" (obligatory)");
+      } else if (optional.has(id)) cb.checked = true;
+    });
   }
 
   // Save handler
   document.getElementById("ed-save").onclick = async () => {
-    const contract = buildContract();
+    const contract = buildContract(original);
     if (!contract) return;
     const btn = document.getElementById("ed-save");
     btn.disabled = true;
     let r;
     if (guid) {
-      r = await api("/fhir/Contract/" + guid, { method: "PUT", body: JSON.stringify(contract) });
+      r = await api("/fhir/Contract/" + seg(guid), { method: "PUT", body: JSON.stringify(contract) });
     } else {
       r = await api("/fhir/Contract", { method: "POST", body: JSON.stringify(contract) });
     }
     btn.disabled = false;
-    if (r.ok) { toast(guid ? "Contract updated" : "Contract created"); navigate("/contracts/" + (r.json?.id || guid)); }
+    if (r.ok) { toast(guid ? "Contract updated" : "Contract created"); navigate("/contracts/" + seg(r.json?.id || guid)); }
     else toast(r.json?.message || r.json?.error || "Save failed", "error");
   };
 }
 
 function getPartyRef(contract, roleCode) {
-  if (!contract.party) return null;
-  const p = contract.party.find(p => p.role?.[0]?.coding?.[0]?.code === roleCode);
-  if (!p?.reference?.[0]?.reference) return null;
-  return p.reference[0].reference.split("/").pop();
+  const ref = getPartyOrgRef(contract, roleCode);
+  return ref ? ref.split("/").pop() : null;
 }
 
 function getPartyPerson(contract, roleCode) {
@@ -1010,110 +1023,172 @@ function getPartyPersonRef(contract, roleCode) {
   return practRef.reference.split("/").pop();
 }
 
-function buildContract() {
-  const $ = id => document.getElementById(id)?.value?.trim() || "";
-  const status = $("ed-status");
-  if (!status) { toast("Status is required", "error"); return null; }
+// Contract editing is a MERGE, not a rebuild: start from the stored resource
+// and change only what a form field stands for. signer[], subject[], the
+// request_scope and onboarding_terms terms, obligatory returns, foreign
+// extensions and party roles survive an edit untouched.
+const CONCEPT_REF_RE = /\/concepts\/([0-9a-f-]{36})$/i;
+const termType = t => t && t.type && t.type.text;
+const assetType = a => a?.type?.[0]?.text;
+const conceptId = ref => ((ref?.reference || "").match(CONCEPT_REF_RE)?.[1] || "").toLowerCase();
+const partyRole = p => p?.role?.[0]?.coding?.[0]?.code;
 
-  const contract = { resourceType: "Contract", status };
+function mergeParty(parties, code, display, picked) {
+  const i = parties.findIndex(p => partyRole(p) === code);
+  const old = i >= 0 ? parties[i] : null;
+  const refs = old?.reference || [];
+  const oldOrg = refs.find(r => r.reference?.startsWith("Organization/"));
+  const oldPerson = refs.find(r => r.reference?.startsWith("Practitioner/"));
+  const oldOrgId = oldOrg ? oldOrg.reference.split("/").pop() : "";
+  const oldPersonId = oldPerson ? oldPerson.reference.split("/").pop() : "";
+  if (picked.org === oldOrgId && picked.person === oldPersonId) return;
+  const others = refs.filter(r => r !== oldOrg && r !== oldPerson);
+  const next = [];
+  if (picked.org) next.push(picked.org === oldOrgId ? oldOrg
+    : { reference: "Organization/" + picked.org, display: picked.orgName || "" });
+  if (picked.person) next.push(picked.person === oldPersonId ? oldPerson
+    : { reference: "Practitioner/" + picked.person, display: picked.personName || "" });
+  next.push(...others);
+  if (!next.length) { if (i >= 0) parties.splice(i, 1); return; }
+  const entry = {
+    ...(old || { role: [{ coding: [{ system: "http://hl7.org/fhir/contract-party-role", code, display }] }] }),
+    reference: next,
+  };
+  if (i >= 0) parties[i] = entry; else parties.push(entry);
+}
+
+// Replace only the optional_return concepts that have a checkbox on screen.
+function mergeReturnScope(contract, checked, shownIds) {
+  const terms = contract.term || [];
+  const i = terms.findIndex(t => termType(t) === "return_scope");
+  const old = i >= 0 ? terms[i] : null;
+  const assets = old?.asset || [];
+  const oldOptional = assets.filter(a => assetType(a) === "optional_return")
+    .flatMap(a => a.typeReference || []);
+  const byId = new Map(oldOptional.map(r => [conceptId(r), r]));
+  const refs = oldOptional.filter(r => !shownIds.has(conceptId(r)))
+    .concat(checked.map(c => byId.get(c.id.toLowerCase())
+      || { reference: PLAN_URL + "/api/v1/concepts/" + c.id, display: c.display }));
+  const same = refs.length === oldOptional.length && refs.every(r => oldOptional.includes(r));
+  if (same) return;
+  const kept = assets.filter(a => assetType(a) !== "optional_return");
+  if (refs.length) kept.push({ type: [{ text: "optional_return" }], typeReference: refs });
+  if (!kept.length) terms.splice(i, 1);
+  else {
+    const term = {
+      ...(old || {
+        type: { text: "return_scope" },
+        offer: { text: "Observation concepts the provider is permitted to report under this contract." },
+      }),
+      asset: kept,
+    };
+    if (old) terms[i] = term; else terms.push(term);
+  }
+  if (terms.length) contract.term = terms; else delete contract.term;
+}
+
+// `original` is the stored contract (null for a new one); `form` is plain data.
+function mergeContract(original, form) {
+  const contract = original ? JSON.parse(JSON.stringify(original)) : {};
+  contract.resourceType = "Contract";
+  contract.status = form.status;
 
   // Compliance + provider-data, persisted as Contract.extension[] so they
   // travel with the JSON across servers (FHIR-portable).
-  const checked = id => !!document.getElementById(id)?.checked;
-  extSet(contract, EXT_LEGALLY_OK,    checked("ed-legally-ok")     || null, "valueBoolean");
-  extSet(contract, EXT_PUB_EXISTS,    checked("ed-pub-exists")     || null, "valueBoolean");
-  extSet(contract, EXT_LEGAL_PROVIDER,checked("ed-legal-provider") || null, "valueBoolean");
-  const pds = document.querySelector('input[name="ed-provider-data-status"]:checked')?.value;
-  // We always persist the provider-data status; default "unclear" if nothing checked.
-  extSet(contract, EXT_PROVIDER_DATA, pds || "unclear", "valueCode");
+  extSet(contract, EXT_LEGALLY_OK,     form.legallyOk     || null, "valueBoolean");
+  extSet(contract, EXT_PUB_EXISTS,     form.pubExists     || null, "valueBoolean");
+  extSet(contract, EXT_LEGAL_PROVIDER, form.legalProvider || null, "valueBoolean");
+  extSet(contract, EXT_PROVIDER_DATA,  form.providerData  || "unclear", "valueCode");
 
-  const title = $("ed-title"); if (title) contract.title = title;
-  const name = $("ed-name"); if (name) contract.name = name;
-
-  const start = $("ed-start"), end = $("ed-end");
-  if (start || end) {
-    contract.period = {};
-    if (start) contract.period.start = start + "T00:00:00Z";
-    if (end) contract.period.end = end + "T00:00:00Z";
+  for (const k of ["title", "name", "note"]) {
+    if ((contract[k] || "").trim() === form[k]) continue;
+    if (form[k]) contract[k] = form[k]; else delete contract[k];
   }
 
-  const issued = $("ed-issued");
-  if (issued) contract.issued = issued + "T00:00:00Z";
+  // Dates: an untouched day keeps its stored time of day.
+  const setDate = (obj, key, day) => {
+    if (String(obj[key] || "").slice(0, 10) === day) return;
+    if (day) obj[key] = day + "T00:00:00Z"; else delete obj[key];
+  };
+  const period = contract.period || {};
+  setDate(period, "start", form.start);
+  setDate(period, "end", form.end);
+  if (Object.keys(period).length) contract.period = period; else delete contract.period;
+  setDate(contract, "issued", form.issued);
 
-  // Party (org + optional person)
-  const payerGuid = $("ed-payer"), provGuid = $("ed-provider");
-  const payerPersonGuid = $("ed-payer-person"), provPersonGuid = $("ed-provider-person");
-  const parties = [];
-  if (payerGuid) {
-    const org = state.organisations.find(o => o.organisation_guid === payerGuid);
-    const refs = [{ reference: "Organization/" + payerGuid, display: org ? org.name : "" }];
-    if (payerPersonGuid) {
-      const personSel = document.getElementById("ed-payer-person");
-      const personOpt = personSel ? personSel.selectedOptions[0] : null;
-      refs.push({ reference: "Practitioner/" + payerPersonGuid, display: personOpt?.dataset?.display || "" });
-    }
-    parties.push({
-      role: [{ coding: [{ system: "http://hl7.org/fhir/contract-party-role", code: "payer", display: "Payer" }] }],
-      reference: refs
-    });
-  }
-  if (provGuid) {
-    const org = state.organisations.find(o => o.organisation_guid === provGuid);
-    const refs = [{ reference: "Organization/" + provGuid, display: org ? org.name : "" }];
-    if (provPersonGuid) {
-      const personSel = document.getElementById("ed-provider-person");
-      const personOpt = personSel ? personSel.selectedOptions[0] : null;
-      refs.push({ reference: "Practitioner/" + provPersonGuid, display: personOpt?.dataset?.display || "" });
-    }
-    parties.push({
-      role: [{ coding: [{ system: "http://hl7.org/fhir/contract-party-role", code: "provider", display: "Provider" }] }],
-      reference: refs
-    });
-  }
-  if (parties.length) contract.party = parties;
+  const parties = contract.party || [];
+  mergeParty(parties, "payer", "Payer", form.payer);
+  mergeParty(parties, "provider", "Provider", form.provider);
+  if (parties.length) contract.party = parties; else delete contract.party;
 
-  // Topics — multiple PlanDefinitions from checkboxes
-  const checkedPds = document.querySelectorAll(".pd-check:checked");
-  if (checkedPds.length) {
-    contract.topic = Array.from(checkedPds).map(cb => ({
-      reference: "PlanDefinition/" + cb.value,
-      display: cb.dataset.display || cb.value,
-    }));
-  }
+  // Topics: keep those with no checkbox on screen (list not loaded, or other types).
+  const oldTopics = contract.topic || [];
+  const topicId = t => (t.reference || "").split("/").pop();
+  const topics = oldTopics.filter(t => !form.shownPlanDefs.has(topicId(t)))
+    .concat(form.planDefs.map(p => oldTopics.find(t => topicId(t) === p.id)
+      || { reference: "PlanDefinition/" + p.id, display: p.display }));
+  if (topics.length) contract.topic = topics; else delete contract.topic;
 
-  // Allowed observation concepts → term[] return_scope / optional_return
-  const checkedConcepts = document.querySelectorAll(".concept-check:checked");
-  if (checkedConcepts.length) {
-    const conceptBase = PLAN_URL + "/api/v1/concepts/";
-    contract.term = contract.term || [];
-    // Drop any existing return_scope term and replace
-    contract.term = contract.term.filter(t => (t.type && t.type.text) !== "return_scope");
-    contract.term.push({
-      type: { text: "return_scope" },
-      offer: { text: "Observation concepts the provider is permitted to report under this contract." },
-      asset: [{
-        type: [{ text: "optional_return" }],
-        typeReference: Array.from(checkedConcepts).map(cb => ({
-          reference: conceptBase + cb.value,
-          display: cb.dataset.display || cb.value,
-        })),
-      }],
-    });
-  }
-
-  // Comments
-  const note = $("ed-note");
-  if (note) contract.note = note;
-
+  mergeReturnScope(contract, form.concepts, form.shownConcepts);
   return contract;
+}
+
+const hasScopeTerm = c => (c?.term || []).some(t => ["request_scope", "return_scope"].includes(termType(t)));
+
+function buildContract(original) {
+  const $ = id => document.getElementById(id)?.value?.trim() || "";
+  if (!$("ed-status")) { toast("Status is required", "error"); return null; }
+  const checked = id => !!document.getElementById(id)?.checked;
+  const picks = sel => Array.from(document.querySelectorAll(sel))
+    .map(cb => ({ id: cb.value, display: cb.dataset.display || cb.value }));
+  const ids = sel => new Set(Array.from(document.querySelectorAll(sel)).map(cb => cb.value));
+  const party = (orgSel, personSel) => {
+    const org = $(orgSel), person = $(personSel);
+    return {
+      org, person,
+      orgName: state.organisations.find(o => o.organisation_guid === org)?.name || "",
+      personName: document.getElementById(personSel)?.selectedOptions[0]?.dataset?.display || "",
+    };
+  };
+  const contract = mergeContract(original, {
+    status: $("ed-status"), title: $("ed-title"), name: $("ed-name"), note: $("ed-note"),
+    start: $("ed-start"), end: $("ed-end"), issued: $("ed-issued"),
+    legallyOk: checked("ed-legally-ok"), pubExists: checked("ed-pub-exists"),
+    legalProvider: checked("ed-legal-provider"),
+    providerData: document.querySelector('input[name="ed-provider-data-status"]:checked')?.value,
+    payer: party("ed-payer", "ed-payer-person"),
+    provider: party("ed-provider", "ed-provider-person"),
+    planDefs: picks(".pd-check:checked"), shownPlanDefs: ids(".pd-check"),
+    concepts: picks(".concept-check:checked:not(:disabled)"),
+    shownConcepts: new Set(Array.from(ids(".concept-check:not(:disabled)"), v => v.toLowerCase())),
+  });
+  // Removing the last concept restriction widens access, so it must be meant.
+  if (hasScopeTerm(original) && !hasScopeTerm(contract)
+      && !confirm("This removes every concept restriction from the contract: all concepts become permitted.\n\nSave anyway?")) return null;
+  return contract;
+}
+
+// A stored value missing from a picker (list not loaded, or a status this UI
+// does not offer) gets its own option, so saving cannot silently drop it.
+function selectValue(id, value, label) {
+  const sel = document.getElementById(id);
+  if (!sel || !value) return;
+  if (!Array.from(sel.options).some(o => o.value === value)) {
+    const opt = new Option(label || value, value);
+    opt.dataset.display = label || "";
+    sel.add(opt);
+  }
+  sel.value = value;
 }
 
 // ──────────────────────────────────────────
 // Delete
 // ──────────────────────────────────────────
-async function deleteContract(guid) {
-  if (!confirm("Delete this contract?")) return;
-  const r = await api("/fhir/Contract/" + guid, { method: "DELETE" });
+async function deleteContract(guid, title) {
+  const known = state.contracts.find(c => c.id === guid);
+  const name = title || known?.title || known?.name || "ID " + guid;
+  if (!confirm(`Permanently delete the contract "${name}"?\n\nPatient consents created from it are revoked. This cannot be undone.\n\nTo end an agreement but keep the record, cancel and set the status to Expired or Revoked instead.`)) return;
+  const r = await api("/fhir/Contract/" + seg(guid), { method: "DELETE" });
   if (r.ok || r.status === 204) {
     toast("Contract deleted");
     // Go back to the list AND force a re-render. Assigning the same
@@ -1202,7 +1277,7 @@ function renderApiRef() {
     </table></div></div>
     <div class="card" style="margin-top:0.75rem"><h2>Authentication</h2>
       <p class="text-muted">Authentication is via PDHC SSO (sso.pdhc.se). Visit <code>/api/v1/auth/login</code> to start the SSO handshake. After authentication, a local JWT is issued. Include as <code>Authorization: Bearer &lt;token&gt;</code>. Tokens expire after 8 hours.</p>
-      <p class="text-muted" style="margin-top:0.5rem"><strong>Roles:</strong> <code>admin</code> (SU admin or professional) — full CRUD. <code>reader</code> (patient or other) — read-only. Public FHIR read endpoints require no auth.</p>
+      <p class="text-muted" style="margin-top:0.5rem"><strong>Roles:</strong> <code>admin</code> (SU admin only) — full CRUD. <code>reader</code> (everyone else, including professionals) — read-only. Public FHIR read endpoints require no auth.</p>
     </div>`;
 }
 
@@ -1231,7 +1306,7 @@ async function bindPage(route) {
   else if (route.startsWith("/contracts/edit/")) { await bindEditor(route.split("/contracts/edit/")[1]); }
   else if (route.startsWith("/contracts/")) {
     const guid = route.split("/contracts/")[1];
-    const r = await api("/fhir/Contract/" + guid);
+    const r = await api("/fhir/Contract/" + seg(guid));
     const el = document.getElementById("detail-card");
     if (!el) return;
     el.innerHTML = r.ok ? renderDetailContent(r.json) : '<div class="empty">Contract not found</div>';
@@ -1250,9 +1325,9 @@ async function bindPage(route) {
 function showAddUserModal() {
   document.getElementById("user-modal").innerHTML = `<div class="modal-overlay" onclick="if(event.target===this)this.remove()">
     <div class="modal"><h2>Add User</h2>
-      <div class="form-group"><label>Username</label><input id="nu-user" class="form-control"></div>
-      <div class="form-group"><label>Password</label><input id="nu-pass" class="form-control" type="password"></div>
-      <div class="form-group"><label>Role</label><select id="nu-role" class="form-control"><option value="reader">reader</option><option value="admin">admin</option></select></div>
+      <div class="form-group"><label for="nu-user">Username</label><input id="nu-user" class="form-control"></div>
+      <div class="form-group"><label for="nu-pass">Password</label><input id="nu-pass" class="form-control" type="password"></div>
+      <div class="form-group"><label for="nu-role">Role</label><select id="nu-role" class="form-control"><option value="reader">reader</option><option value="admin">admin</option></select></div>
       <div class="btn-group"><button class="btn btn-primary" id="nu-save">Create</button><button class="btn btn-secondary" onclick="document.querySelector('.modal-overlay').remove()">Cancel</button></div>
     </div></div>`;
   document.getElementById("nu-save").onclick = async () => {

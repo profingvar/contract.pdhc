@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import re
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 
@@ -366,6 +366,35 @@ def _validate_signer(s: Any, i: int, ref_pattern) -> None:
 
 
 # ── Concept scope helpers ─────────────────────────────────────────────
+
+# Statuses under which a contract permits nothing.
+CLOSED_SCOPE_STATUSES = frozenset({
+    "cancelled", "terminated", "revoked",
+    "negotiable", "disputed", "rejected", "entered-in-error",
+})
+
+
+def scope_is_closed(contract: dict[str, Any], now: datetime | None = None) -> bool:
+    """True when the contract's status or an elapsed period.end means no
+    concept may be requested or returned.
+
+    A date-only or exactly-midnight end (what the web editor writes for a
+    chosen day) includes that whole day, UTC.
+    """
+    if contract.get("status") in CLOSED_SCOPE_STATUSES:
+        return True
+    end = (contract.get("period") or {}).get("end")
+    if not end:
+        return False
+    try:
+        end_at = datetime.fromisoformat(end.replace("Z", "+00:00"))
+    except (AttributeError, ValueError):
+        return True  # unreadable end date: fail closed
+    if end_at.tzinfo is None:
+        end_at = end_at.replace(tzinfo=timezone.utc)
+    if (end_at.hour, end_at.minute, end_at.second, end_at.microsecond) == (0, 0, 0, 0):
+        end_at += timedelta(days=1)
+    return (now or datetime.now(timezone.utc)) >= end_at
 
 _CONCEPT_URL_RE = re.compile(
     r"^https?://.+/api/v1/concepts/[0-9a-f\-]{36}$"

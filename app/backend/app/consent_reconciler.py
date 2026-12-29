@@ -9,9 +9,10 @@ the emitter / revoker.
 
 The emitter and the revoker are already idempotent at the IPS side:
 
-  - ``emit_patient_consents`` checks each patient's active consents for
-    a matching ``contract_guid`` + ``grantee_caregiver_guid`` before
-    posting; matches are skipped.
+  - ``emit_patient_consents`` checks each patient's consents for a
+    matching ``contract_guid`` + ``grantee_caregiver_guid`` before
+    posting; active matches are skipped, and so are consents revoked by
+    anyone but this service (a patient's revocation stays in force).
   - ``revoke_patient_consents`` skips entries whose ``contract_guid``
     doesn't match the contract being reconciled.
 
@@ -41,6 +42,7 @@ from sqlalchemy.orm import Session
 from .consent_emitter import (
     emit_patient_consents,
     revoke_patient_consents,
+    _extract_provider_org_guids,
     _LIFECYCLE_GRANT_STATUSES,
     _LIFECYCLE_REVOKE_STATUSES,
 )
@@ -105,7 +107,19 @@ def reconcile(session: Session) -> dict:
                 summary["revoke_attempts"] += int(sub.get("attempted") or 0)
                 summary["revokes_re_called"] += int(sub.get("revoked") or 0)
             else:
+                # Retry a provider removal whose revoke failed at write
+                # time. (A removed *patient* is no longer named on the
+                # contract, so that one cannot be retried from here.)
+                stale = revoke_patient_consents(
+                    resource,
+                    reason="contract_party_removed:reconcile",
+                    keep_grantees=set(_extract_provider_org_guids(resource)),
+                )
+                summary["revoke_attempts"] += int(stale.get("attempted") or 0)
+                summary["revokes_re_called"] += int(stale.get("revoked") or 0)
                 sub = emit_patient_consents(resource)
+                sub["failed"] = (int(sub.get("failed") or 0)
+                                 + int(stale.get("failed") or 0))
                 summary["grant_attempts"] += int(sub.get("attempted") or 0)
                 summary["grants_re_emitted"] += int(sub.get("posted") or 0)
             # #1030: a refused or failed eps call is an error, not a quiet

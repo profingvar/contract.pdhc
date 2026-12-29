@@ -27,16 +27,23 @@ from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import OperationalError
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from .config import Config
 from .consent_emitter import (
     emit_patient_consents,
     revoke_patient_consents,
+    revoke_removed_parties,
     _LIFECYCLE_REVOKE_STATUSES,
 )
 from .consent_reconciler import reconcile as reconcile_consents
 from .db import make_engine, make_session_factory
-from .fhir import build_capability_statement, ensure_contract_shape, get_contract_scope
+from .fhir import (
+    build_capability_statement,
+    ensure_contract_shape,
+    get_contract_scope,
+    scope_is_closed,
+)
 from .reform_identity import care_unit_guids_from_blob
 from .scope_validation import extract_scope_concept_guids, verify_concepts_exist
 from .signer_resolver import verify_signer_references
@@ -47,10 +54,21 @@ from .sso import get_sso_login_url, validate_token
 logger = logging.getLogger(__name__)
 
 
+def _role_from_blob(blob: dict) -> str:
+    """SSO access blob -> local role. Only a super user may edit contracts
+    by hand (decision 2026-12-29); every other authenticated user, including
+    professionals, is a reader. onboard.pdhc writes with X-Service-Key."""
+    return "admin" if blob.get("is_su_admin") is True else "reader"
+
+
 def create_app() -> Flask:
     app = Flask(__name__)
     app.config.from_object(Config)
     CORS(app, origins=os.getenv("CORS_ORIGINS", "*"))
+    # One reverse proxy (host nginx) sits in front and appends the client
+    # address to X-Forwarded-For. Without this every caller shares the
+    # proxy's address, and therefore one rate-limit bucket.
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1)
 
     engine = make_engine(app.config["DATABASE_URL"])
     SessionLocal = make_session_factory(engine)
@@ -81,19 +99,6 @@ def create_app() -> Flask:
 
     def db_session():
         return SessionLocal()
-
-    # ── Role mapping ──────────────────────────────────────────────
-    # SSO access blob → local role:
-    #   is_su_admin=True           → admin
-    #   professional user          → admin  (can CRUD contracts)
-    #   any other authenticated    → reader
-
-    def _role_from_blob(blob: dict) -> str:
-        if blob.get("is_su_admin"):
-            return "admin"
-        if blob.get("user_type") == "professional":
-            return "admin"
-        return "reader"
 
     def require_role(*roles: str, allow_service_key: bool = False):
         """Require a local JWT carrying one of `roles`.
@@ -316,8 +321,8 @@ def create_app() -> Flask:
     def _emit_consents_for_lifecycle(contract_resource):
         """Dispatch to the consent emitter on status change.
 
-        - Active statuses -> emit grants for each patient signer.
-        - End-of-life statuses (cancelled/terminated/revoked) -> revoke
+        - executed / renewed -> emit grants for each patient signer.
+        - End-of-life statuses (_LIFECYCLE_REVOKE_STATUSES) -> revoke
           any consents that linked back to this contract.
 
         Best-effort; ips-side failures are logged but never propagate
@@ -646,6 +651,34 @@ def create_app() -> Flask:
                 return jsonify({"error": "not_found"}), 404
             return jsonify(row.fhir_contract)
 
+    def _scope_payload(guid, contract):
+        """Body of both scope endpoints."""
+        status = contract.get("status", "unknown")
+        # parties are already public via GET /fhir/Contract/<guid> (party[]);
+        # surface them here too so a cross-service caller reaching the public
+        # endpoint (e.g. gateway.pdhc, whose reverse proxy routes /internal
+        # to the web UI) gets the same shape as /internal (fetch_parties).
+        parties = _extract_contract_parties(contract)
+        payload = {"contract_guid": guid, "status": status, "parties": parties}
+
+        # Not in force (status, or period.end passed) -> empty scope, all
+        # submissions rejected.
+        if scope_is_closed(contract):
+            payload.update(
+                scope_defined=True,
+                request_scope=[],
+                return_scope={"obligatory_return": [], "optional_return": []},
+            )
+            return payload
+
+        scope = get_contract_scope(contract)
+        payload.update(
+            scope_defined=scope is not None,
+            request_scope=(scope or {}).get("request_scope"),
+            return_scope=(scope or {}).get("return_scope"),
+        )
+        return payload
+
     @app.get("/fhir/Contract/<guid>/scope")
     @limiter.limit(app.config["READ_RATE_LIMIT"])
     def get_contract_scope_endpoint(guid: str):
@@ -657,45 +690,7 @@ def create_app() -> Flask:
             if not row:
                 return jsonify({"error": "not_found"}), 404
 
-            contract = row.fhir_contract
-            status = contract.get("status", "unknown")
-            # parties are already public via GET /fhir/Contract/<guid> (party[]);
-            # surface them here too so a cross-service caller reaching this
-            # endpoint (e.g. gateway.pdhc, whose reverse proxy routes /internal
-            # to the web UI) gets the same shape as /internal (fetch_parties).
-            parties = _extract_contract_parties(contract)
-
-            # Revoked/terminated/cancelled contracts → empty scope, all submissions rejected
-            if status in ("revoked", "terminated", "cancelled"):
-                return jsonify({
-                    "contract_guid": guid,
-                    "status": status,
-                    "scope_defined": True,
-                    "request_scope": [],
-                    "return_scope": {"obligatory_return": [], "optional_return": []},
-                    "parties": parties,
-                })
-
-            scope = get_contract_scope(contract)
-
-            if scope is None:
-                return jsonify({
-                    "contract_guid": guid,
-                    "status": status,
-                    "scope_defined": False,
-                    "request_scope": None,
-                    "return_scope": None,
-                    "parties": parties,
-                })
-
-            return jsonify({
-                "contract_guid": guid,
-                "status": status,
-                "scope_defined": True,
-                "request_scope": scope.get("request_scope"),
-                "return_scope": scope.get("return_scope"),
-                "parties": parties,
-            })
+            return jsonify(_scope_payload(guid, row.fhir_contract))
 
     @app.get("/internal/contract/<guid>/scope")
     @require_service_key
@@ -706,40 +701,7 @@ def create_app() -> Flask:
             if not row:
                 return jsonify({"error": "not_found"}), 404
 
-            contract = row.fhir_contract
-            status = contract.get("status", "unknown")
-            parties = _extract_contract_parties(contract)
-
-            if status in ("revoked", "terminated", "cancelled"):
-                return jsonify({
-                    "contract_guid": guid,
-                    "status": status,
-                    "scope_defined": True,
-                    "request_scope": [],
-                    "return_scope": {"obligatory_return": [], "optional_return": []},
-                    "parties": parties,
-                })
-
-            scope = get_contract_scope(contract)
-
-            if scope is None:
-                return jsonify({
-                    "contract_guid": guid,
-                    "status": status,
-                    "scope_defined": False,
-                    "request_scope": None,
-                    "return_scope": None,
-                    "parties": parties,
-                })
-
-            return jsonify({
-                "contract_guid": guid,
-                "status": status,
-                "scope_defined": True,
-                "request_scope": scope.get("request_scope"),
-                "return_scope": scope.get("return_scope"),
-                "parties": parties,
-            })
+            return jsonify(_scope_payload(guid, row.fhir_contract))
 
     def _verify_signers(resource):
         """Ticket #230 — resolve every signer reference against the
@@ -812,8 +774,21 @@ def create_app() -> Flask:
             row = s.get(ContractRecord, guid)
             if not row:
                 return jsonify({"error": "not_found"}), 404
+            previous = dict(row.fhir_contract or {})
             row.fhir_contract = resource
             s.commit()
+        try:
+            removed = revoke_removed_parties(previous, resource)
+            if removed:
+                logger.info(
+                    "contract consent revoke (party removed) contract=%s -> %s",
+                    guid, removed,
+                )
+        except Exception:
+            logger.warning(
+                "consent revoke after party removal failed for contract %s",
+                guid, exc_info=True,
+            )
         _auto_provision_pat(resource)
         _emit_consents_for_lifecycle(resource)
         return jsonify(resource)

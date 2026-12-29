@@ -253,3 +253,5 @@ Tests: full contract.pdhc suite 94/94 green (was 70/70).
 - 2026-12-04 #1028 (phase 4 of #1015): eps_env reads EPS_* only - the IPS_* fallback is removed; tests flipped to "the old name is never read"; .env.example note
 
 - 2026-12-04 #1028: app/docker-compose.yml - the IPS_BASE_URL / IPS_API_KEY pass-through removed (the app reads EPS_* only); applied on the server by plans/eps_rename/ops/p4_1_env_1028.sh
+
+- 2026-12-29 QC wave 2 (branch fix/qc-wave2-hardening, not deployed): app/backend/app/{main,consent_emitter,consent_reconciler,fhir}.py, app/web/dist/index.html, app/docker-compose.yml, .gitignore, app/docs/{api,architecture,operator-manual}.md, app/backend/tests/{test_qc_wave2 (NEW),test_consent_emitter,test_consent_reconciler}.py, progress.md

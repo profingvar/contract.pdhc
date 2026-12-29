@@ -228,7 +228,7 @@ The token is **not cached** — every request that needs identity re-reads the J
 
 ### 3.3 Admin write flow (create / update)
 
-`POST /fhir/Contract` and `PUT /fhir/Contract/{guid}` both require the `admin` role and run the same pipeline:
+`POST /fhir/Contract` and `PUT /fhir/Contract/{guid}` both require the `admin` role (POST also accepts `X-Service-Key`, for onboard.pdhc) and run the same pipeline:
 
 1. **Shape validation** — `ensure_contract_shape()` enforces the FHIR R5 shape (resourceType, status, party/topic/signer/term structure). Failure → `400 validation`.
 2. **Scope-concept validation** — `_validate_scope_concepts()` extracts every concept GUID from `term[].asset[].typeReference[]` and verifies each exists in plan.pdhc. A missing concept → `422 scope_concept_missing`; plan.pdhc unreachable under `STRICT_SCOPE_CONCEPTS=true` → `503 scope_validation_unavailable`. With the flag `false`, validation is skipped.
@@ -247,8 +247,9 @@ Steps 5–6 are best-effort — failures are logged, never propagated to the wri
 
 After a create/update commits, the status decides the verb:
 
-- **Grant statuses** — `executed`, `executable`, `offered`, `renewed` → `emit_patient_consents()`. For each `Patient/<guid>` in `signer[]` crossed with each `provider` org in `party[]`, POST a `PatientConsent` to ips.pdhc (`granted_via='contract'`, `contract_guid=<id>`, `expires_at` from `period.end` when present). Idempotent: an existing active consent with the same `contract_guid` + grantee is skipped.
-- **Revoke statuses** — `cancelled`, `terminated`, `revoked` → `revoke_patient_consents()`. For each patient signer, revoke every active consent whose `contract_guid` matches this contract.
+- **Grant statuses** — `executed`, `renewed` → `emit_patient_consents()` (nothing is granted on `offered` or `executable`, nor after `period.end`). For each `Patient/<guid>` in `signer[]` crossed with each `provider` org in `party[]`, POST a `PatientConsent` to ips.pdhc (`granted_via='contract'`, `contract_guid=<id>`, `expires_at` from `period.end` when present). Idempotent: an existing active consent with the same `contract_guid` + grantee is skipped. So is a revoked one, unless this service revoked it (reason prefix in `_OWN_REVOKE_REASONS`): a patient's revocation is never undone.
+- **Revoke statuses** — `cancelled`, `terminated`, `revoked`, `rejected`, `entered-in-error` → `revoke_patient_consents()`. For each patient signer, revoke every active consent whose `contract_guid` matches this contract.
+- **Removed parties** — an update that drops a patient signer or provider org revokes their consents (`revoke_removed_parties()`), whatever the status. The reconciler retries a dropped *provider* revoke for `executed`/`renewed` contracts; a dropped *patient* revoke cannot be retried, because the contract no longer names the patient.
 - Other statuses (drafts, `negotiable`, …) have no consent implication.
 
 The **reconciler** (`consent_reconciler.py`, CLI `flask reconcile-consents`) is the recovery path for emissions dropped while IPS was briefly down. It walks every contract in a lifecycle status and re-runs the idempotent emitter/revoker. It **lives on this service** and runs hourly on the macmini (#246, #243).
@@ -301,6 +302,8 @@ Scope is expressed as FHIR `Contract.term[]` entries, validated by `fhir._valida
 
 Each concept is a `typeReference[].reference` URL of the form `https://…/api/v1/concepts/<uuid>`; the GUID is parsed out for the scope endpoints. A contract with no `term[]` has undefined scope (backward-compatible = all permitted).
 
+Both scope endpoints return an **empty** scope (nothing permitted) when the status is `cancelled`, `terminated`, `revoked`, `negotiable`, `disputed`, `rejected` or `entered-in-error`, or when `period.end` has passed (a date-only or midnight end includes that day, UTC).
+
 ### 4.4 GUID rules
 
 - All primary keys are UUID v4 strings (36 chars).
@@ -319,7 +322,7 @@ Each concept is a `typeReference[].reference` URL of the form `https://…/api/v
 
 ### 5.2 Authorization
 
-- Role is derived from the SSO access blob: `is_su_admin` **or** `user_type == "professional"` → **admin**; anyone else authenticated → **reader**.
+- Role is derived from the SSO access blob: `is_su_admin` → **admin**; anyone else authenticated, including professionals → **reader** (decision 2026-12-29). `GET /fhir/Contract` stays public read-only.
 - **`admin`**: full contract CRUD + user management.
 - **`reader`**: read-only (functionally the same as anonymous, but identified).
 - Enforced by the `require_role()` decorator, which reads the `role` claim from the JWT.
@@ -327,6 +330,7 @@ Each concept is a `typeReference[].reference` URL of the form `https://…/api/v
 
 ### 5.3 Rate limiting
 
+- **Client address**: `ProxyFix(x_for=1)` trusts the one `X-Forwarded-For` entry appended by the host nginx, so limits apply per client.
 - **Library**: `flask-limiter`, in-memory store (default; `LIMITER_STORAGE_URI` to override).
 - **Limit**: `READ_RATE_LIMIT` (default `100 per hour`) per IP.
 - **Scope**: the public read endpoints `GET /fhir/metadata`, `GET /fhir/Contract`, `GET /fhir/Contract/{guid}`, `GET /fhir/Contract/{guid}/scope`. The internal scope endpoint is **not** rate-limited.

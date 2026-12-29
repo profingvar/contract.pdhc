@@ -202,10 +202,9 @@ Every page carries the platform ribbon `PDHC / Contracts` in the top left;
 Roles come from the SSO access blob, not from a local user table:
 
 - `is_su_admin == true` → **admin**
-- `user_type == "professional"` → **admin**
-- any other authenticated user → **reader**
+- any other authenticated user, **including professionals** → **reader** (decision 2026-12-29)
 
-`admin` can create/update/delete contracts and manage users; `reader` is read-only (functionally the same as anonymous, but identified). Write endpoints require the `admin` role.
+`admin` can create/update/delete contracts and manage users; `reader` is read-only (functionally the same as anonymous, but identified). Write endpoints require the `admin` role; `POST /fhir/Contract` also accepts `X-Service-Key` (onboard.pdhc).
 
 ### 4.3 Dev-only: local login + bootstrap admin
 
@@ -213,7 +212,7 @@ The local `POST /auth/login` (username/password against the `users` table, bcryp
 
 So on a normal (production-shaped) install:
 
-- There is **no** bootstrap admin user — admins are whoever SSO says is an SU admin or a professional.
+- There is **no** bootstrap admin user — admins are whoever SSO says is an SU admin.
 - The `/admin/users` endpoints exist but are only reachable with an admin JWT, which in practice means SSO-minted.
 
 ---
@@ -229,7 +228,7 @@ docker exec $(docker compose -f app/docker-compose.yml ps -q api) \
   flask reconcile-consents
 ```
 
-It walks every `ContractRecord` in a grant or revoke status, re-calls the (idempotent) emitter/revoker, and prints a one-line summary:
+It walks every `ContractRecord` in a grant or revoke status, re-calls the (idempotent) emitter/revoker (never re-granting a consent the patient has revoked), and prints a one-line summary:
 
 ```
 reconcile-consents checked=<n> grants_re_emitted=<n> revokes_re_called=<n> \

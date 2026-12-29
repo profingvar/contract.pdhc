@@ -223,8 +223,8 @@ def test_grant_missing_is_recovered(db_session, mock_ips):
 
 
 def test_multiple_grant_statuses_each_handled(db_session, mock_ips):
-    """All four grant-statuses (executed/executable/offered/renewed)
-    are walked."""
+    """Only executed/renewed grant; offered and executable are not yet
+    agreements and are not walked."""
     from app.consent_reconciler import reconcile
 
     for i, status in enumerate(
@@ -239,8 +239,9 @@ def test_multiple_grant_statuses_each_handled(db_session, mock_ips):
         )
 
     summary = reconcile(db_session)
-    assert summary["checked"] == 4
-    assert summary["grants_re_emitted"] == 4
+    assert summary["checked"] == 2
+    assert summary["grants_re_emitted"] == 2
+    assert {p for p, _ in mock_ips.grants} == {"pat-1", "pat-4"}
 
 
 # ---------------------------------------------------------------------------

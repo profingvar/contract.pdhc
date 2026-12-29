@@ -38,6 +38,15 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-contracts}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@db:5432/${POSTGRES_DB:-contracts}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:?JWT_SECRET_KEY must be set}
       READ_RATE_LIMIT: "100 per hour"
+      # This service lists its env explicitly (no env_file), so these .env keys
+      # never arrived before. Defaults equal the code's production behaviour.
+      FLASK_ENV: ${FLASK_ENV:-production}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://contract.pdhc.se}
+      PLAN_BASE_URL: ${PLAN_BASE_URL:-https://plan.pdhc.se}
+      # Empty = unset: Secure cookie whenever auth is enabled.
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-}
+      STRICT_SCOPE_CONCEPTS: ${STRICT_SCOPE_CONCEPTS:-true}
+      STRICT_SIGNER_VALIDATION: ${STRICT_SIGNER_VALIDATION:-true}
       BOOTSTRAP_ADMIN_USERNAME: ${BOOTSTRAP_ADMIN_USERNAME:-admin}
       BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:?BOOTSTRAP_ADMIN_PASSWORD must be set}
       DB_WAIT_TIMEOUT_S: "30"
