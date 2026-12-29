@@ -12,6 +12,13 @@ def getenv_required(name: str) -> str:
     return v
 
 
+def env_flag_default_true(name: str) -> bool:
+    """A fail-closed boolean: True unless the variable is explicitly
+    false/0/no/off. Unset or EMPTY counts as True, so a blank line in .env
+    cannot silently switch a safeguard off."""
+    return os.getenv(name, "").strip().lower() not in ("false", "0", "no", "off")
+
+
 def _session_cookie_secure(production: bool) -> bool:
     """#816 — mark the session cookie Secure so it never travels in clear.
 
@@ -85,6 +92,16 @@ class Config:
     STRICT_SCOPE_CONCEPTS = os.getenv(
         "STRICT_SCOPE_CONCEPTS", "true"
     ).lower() in ("true", "1", "yes")
+
+    # GDPR step 5B — a contract with no request_scope/return_scope concept
+    # terms permits every concept. When True (the default, everywhere), a
+    # write that makes a contract active (status executed/renewed) without
+    # explicit concept scope is refused with 400 explicit_scope_required,
+    # unless an SU admin sends X-Allow-Unscoped-Contract: 1 (audited).
+    # Only an explicit false/0/no/off turns it off; an EMPTY value counts as
+    # unset, so a blank `REQUIRE_EXPLICIT_CONTRACT_SCOPE=` cannot disable it.
+    REQUIRE_EXPLICIT_CONTRACT_SCOPE = env_flag_default_true(
+        "REQUIRE_EXPLICIT_CONTRACT_SCOPE")
 
     # SSO integration
     AUTH_DISABLED = os.getenv("AUTH_DISABLED", "false").lower() in ("true", "1", "yes")

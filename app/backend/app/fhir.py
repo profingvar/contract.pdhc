@@ -415,6 +415,31 @@ ONBOARDING_TERM_TYPE = "onboarding_terms"
 
 ALLOWED_TERM_TYPES = SCOPE_TERM_TYPES | frozenset({ONBOARDING_TERM_TYPE})
 
+# GDPR step 5B: the statuses under which a contract is in force. A contract
+# entering one of these with no concept scope would permit EVERY concept
+# (see get_contract_scope: no scope term -> scope_defined=False), so
+# REQUIRE_EXPLICIT_CONTRACT_SCOPE refuses that unless an SU admin overrides.
+ACTIVE_SCOPE_STATUSES = frozenset({"executed", "renewed"})
+
+
+def has_explicit_concept_scope(contract: dict[str, Any]) -> bool:
+    """True when a request_scope or return_scope term names at least one
+    concept (a non-empty asset[].typeReference[].reference).
+
+    An empty scope term does not count: it restricts nothing either.
+    onboarding_terms never counts — it is not a security boundary.
+    """
+    for term in contract.get("term") or []:
+        if not isinstance(term, dict):
+            continue
+        if ((term.get("type") or {}).get("text")) not in SCOPE_TERM_TYPES:
+            continue
+        for asset in term.get("asset") or []:
+            for ref in (asset or {}).get("typeReference") or []:
+                if isinstance(ref, dict) and str(ref.get("reference") or "").strip():
+                    return True
+    return False
+
 ALLOWED_ASSET_TYPES = {
     "request_scope": frozenset({"outbound_concept"}),
     "return_scope": frozenset({"obligatory_return", "optional_return"}),

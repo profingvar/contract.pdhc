@@ -118,6 +118,9 @@ tr.clickable { cursor: pointer; }
 .badge-info { background: #dbeafe; color: #1e40af; }
 .badge-pending { background: #fef3c7; color: #92400e; }
 
+/* GDPR step 5B: unscoped-contract warning */
+.alert-warning { background: #fef3c7; color: #92400e; border: 1px solid var(--warning); border-radius: 5px; padding: 0.5rem 0.75rem; margin: 0.75rem 0; font-size: 0.92em; }
+
 /* Forms */
 .form-group { margin-bottom: 0.75rem; }
 .form-group label { display: block; font-weight: 600; margin-bottom: 0.15rem; font-size: 0.92em; }
@@ -783,6 +786,7 @@ function renderDetailContent(c) {
     : "—";
   const refLine = ref => ref ? `<div><code style="font-size:0.8em;color:var(--text-muted)">${esc(ref)}</code></div>` : "";
   return `<h2>${esc(c.title || c.name || "Contract")}</h2>
+    ${hasConceptScope(c) ? "" : scopeBanner()}
     <div class="detail-grid" style="margin-top:0.75rem">
       <div class="detail-label">Status</div><div class="detail-value">${statusBadge(c.status)}${c.status !== 'executed' ? ' <span style="font-size:0.85em;color:var(--text-muted);margin-left:0.5rem;">Contract must be <strong>Active</strong> to be valid for requests</span>' : ''}</div>
       <div class="detail-label">Requester</div><div class="detail-value">${esc(requester)}${refLine(requesterRef)}</div>
@@ -856,6 +860,7 @@ function renderEditor(guid) {
         <div class="text-muted">Loading plan definitions...</div>
       </div>
     </div>
+    <div id="ed-scope-warning" class="alert-warning" role="alert" hidden><strong>&#9888; ${esc(UNSCOPED_WARNING)}</strong></div>
     <div class="form-group"><label>Allowed Observation Concepts <span style="font-weight:normal;color:var(--text-muted)">(optional return concepts. Only the concepts stored on the contract form its published scope; concepts in the contracted PlanDefinitions are not added automatically. A contract with no concepts at all sets no concept restriction.)</span></label>
       <div id="ed-concepts" style="border:1px solid var(--border);border-radius:5px;padding:0.5rem;max-height:200px;overflow-y:auto;background:var(--card-bg)">
         <div class="text-muted">Loading concepts...</div>
@@ -982,6 +987,10 @@ async function bindEditor(guid) {
       } else if (optional.has(id)) cb.checked = true;
     });
   }
+
+  // GDPR step 5B: keep the unscoped warning in step with the concept boxes.
+  updateScopeWarning(original);
+  document.getElementById("ed-concepts")?.addEventListener("change", () => updateScopeWarning(original));
 
   // Save handler
   document.getElementById("ed-save").onclick = async () => {
@@ -1134,6 +1143,24 @@ function mergeContract(original, form) {
 }
 
 const hasScopeTerm = c => (c?.term || []).some(t => ["request_scope", "return_scope"].includes(termType(t)));
+// GDPR step 5B: explicit scope = a scope term that names at least one concept.
+// Mirrors has_explicit_concept_scope() in the backend.
+const scopeRefs = (c, type) => (c?.term || []).filter(t => termType(t) === type)
+  .flatMap(t => t.asset || []).flatMap(a => a.typeReference || [])
+  .filter(r => String(r?.reference || "").trim());
+const hasConceptScope = c => scopeRefs(c, "request_scope").length + scopeRefs(c, "return_scope").length > 0;
+const UNSCOPED_WARNING = "Unscoped contract \u2014 all concepts permitted; add explicit request/return scope before activating";
+const scopeBanner = () => `<div class="alert-warning" role="alert"><strong>&#9888; ${esc(UNSCOPED_WARNING)}</strong></div>`;
+// Editor: the request_scope term is kept as stored; return concepts come from the boxes.
+function updateScopeWarning(original) {
+  const el = document.getElementById("ed-scope-warning");
+  if (!el) return;
+  const boxes = document.querySelectorAll(".concept-check");
+  const returnScoped = boxes.length
+    ? document.querySelectorAll(".concept-check:checked").length > 0
+    : scopeRefs(original, "return_scope").length > 0;
+  el.hidden = returnScoped || scopeRefs(original, "request_scope").length > 0;
+}
 
 function buildContract(original) {
   const $ = id => document.getElementById(id)?.value?.trim() || "";

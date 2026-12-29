@@ -140,6 +140,21 @@ POST /fhir/Contract
 - **`extension[]`** carries the four platform-specific compliance fields — see §3.1.2
 - A GUID is auto-generated if `id` is not provided
 
+#### 3.1.0 Concept scope is required before a contract goes Active (GDPR step 5B)
+
+A contract with no concept scope permits **all** concepts. The editor and
+the contract page show a warning banner on such a contract: *"Unscoped
+contract — all concepts permitted; add explicit request/return scope before
+activating"*.
+
+With `REQUIRE_EXPLICIT_CONTRACT_SCOPE` on (default), saving a contract as
+**Active** (`executed`) or `renewed` without at least one concept is refused
+with `400 explicit_scope_required`. Save it as *Under consideration* first,
+or tick at least one concept. An SU admin can override for one request with
+the header `X-Allow-Unscoped-Contract: 1`; every override is written to the
+service log as `AUDIT contract_unscoped_override` (the web UI never sends
+this header). See [api.md §4.4.1](api.md#441-explicit-concept-scope-gdpr-step-5b).
+
 #### 3.1.1 Status — supported codes
 
 The platform constrains `Contract.status` to four FHIR R5 codes. Other FHIR codes are still accepted at the API layer (the persisted JSON validates against any FHIR-aware tool), but the admin UI only emits these four:

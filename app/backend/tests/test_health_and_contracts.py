@@ -24,6 +24,10 @@ def client():
     from app.main import create_app
 
     app = create_app()
+    # GDPR step 5B: these legacy tests create unscoped executed contracts to
+    # exercise other behaviour; the scope guard has its own tests in
+    # test_gdpr_step5_explicit_scope.py.
+    app.config["REQUIRE_EXPLICIT_CONTRACT_SCOPE"] = False
     return app.test_client()
 
 

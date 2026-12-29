@@ -35,6 +35,8 @@ def app():
     from app.main import create_app
     app = create_app()
     app.config.update(
+        # GDPR step 5B: legacy consent tests use unscoped executed contracts.
+        REQUIRE_EXPLICIT_CONTRACT_SCOPE=False,
         AUTH_DISABLED=True, INTERNAL_SERVICE_KEY=KEY, REQUEST_BASE_URL="",
         IPS_BASE_URL="http://eps.test", IPS_API_KEY="test-key",
     )

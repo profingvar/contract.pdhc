@@ -208,7 +208,47 @@ Other FHIR codes are accepted at the API layer for compatibility with externally
 
 **Response** (201): The created Contract resource with `id` populated.
 
-**Errors**: 400 (validation), 409 (duplicate id)
+**Errors**: 400 (validation, `explicit_scope_required`), 409 (duplicate id)
+
+#### 4.4.1 Explicit concept scope (GDPR step 5B)
+
+A contract with no `request_scope` or `return_scope` concept terms permits
+**every** concept. With `REQUIRE_EXPLICIT_CONTRACT_SCOPE` on (the default), a
+write whose resulting status is in force — `executed` or `renewed` — must
+carry at least one scope term that names a concept
+(`term[].asset[].typeReference[].reference`). Otherwise it is refused:
+
+```json
+HTTP 400
+{
+  "error": "explicit_scope_required",
+  "message": "Unscoped contract: with no request_scope or return_scope concept terms, all concepts are permitted. Add explicit concept scope before setting status 'executed'.",
+  "status": "executed"
+}
+```
+
+- Applies to `POST /fhir/Contract` and to `PUT` (activating a contract, or
+  removing the last concept from an active one).
+- Drafts and other non-active statuses (`negotiable`, `offered`,
+  `executable`, `terminated`, …) may be saved without scope.
+- An empty scope term and the `onboarding_terms` term do not count as scope.
+- A contract that is **already** active and unscoped (legacy data) stays
+  editable while it stays unscoped; that write widens nothing. It is logged
+  as `AUDIT contract_unscoped_grandfathered`.
+- **Override:** `X-Allow-Unscoped-Contract: 1` (exactly `1`) is honoured only
+  for a JWT whose `is_su_admin` claim is `true`. It is never honoured for the
+  `X-Service-Key` path. Each override is logged as
+  `AUDIT contract_unscoped_override` with contract id, status, actor GUID,
+  email and method; each refusal as `AUDIT contract_unscoped_refused`. When
+  the header is sent by anyone else the 400 body also carries
+  `"override": "refused: ..."`.
+- onboard.pdhc (`app/services/contract_writer.py`) already sends both scope
+  terms whenever the room has at least one obligatory or optional concept.
+  A room with every concept excluded produces an `executed` contract with
+  only `onboarding_terms`; that is now refused with the 400 above, and
+  onboard.pdhc shows the reason to the admin.
+- Turn off only by setting `REQUIRE_EXPLICIT_CONTRACT_SCOPE=false` (or
+  `0`/`no`/`off`). Unset or empty means on.
 
 ### 4.5 PUT /fhir/Contract/{guid}
 
@@ -218,7 +258,7 @@ Update an existing contract. **Admin required.**
 
 **Response** (200): The updated Contract resource.
 
-**Errors**: 400 (validation), 404 (not found)
+**Errors**: 400 (validation, `explicit_scope_required` — see §4.4.1), 404 (not found)
 
 ### 4.6 DELETE /fhir/Contract/{guid}
 

@@ -39,7 +39,9 @@ from .consent_emitter import (
 from .consent_reconciler import reconcile as reconcile_consents
 from .db import make_engine, make_session_factory
 from .fhir import (
+    ACTIVE_SCOPE_STATUSES,
     build_capability_statement,
+    has_explicit_concept_scope,
     ensure_contract_shape,
     get_contract_scope,
     scope_is_closed,
@@ -720,6 +722,78 @@ def create_app() -> Flask:
             }), 400
         return None
 
+    def _explicit_scope_guard(resource, previous=None):
+        """GDPR step 5B — refuse to put an unscoped contract in force.
+
+        A contract with no request_scope/return_scope concept terms permits
+        every concept. When REQUIRE_EXPLICIT_CONTRACT_SCOPE is on, a write
+        whose resulting status is active (executed/renewed) must name at
+        least one concept, or it is refused with 400.
+
+        `previous` is the stored resource on PUT (None on POST). A contract
+        that is ALREADY active and ALREADY unscoped stays editable: that
+        write widens nothing (grandfathered legacy data; the UI flags it).
+        Removing the last concept from an active contract, or activating an
+        unscoped one, is refused.
+
+        Override: `X-Allow-Unscoped-Contract: 1` from a JWT caller whose
+        token carries is_su_admin=true. Never from the service key. Every
+        override is written to the audit log. Returns a response tuple to
+        refuse, or None to proceed.
+        """
+        if not app.config.get("REQUIRE_EXPLICIT_CONTRACT_SCOPE", True):
+            return None
+        status = resource.get("status")
+        if status not in ACTIVE_SCOPE_STATUSES:
+            return None
+        if has_explicit_concept_scope(resource):
+            return None
+        if (previous is not None
+                and previous.get("status") in ACTIVE_SCOPE_STATUSES
+                and not has_explicit_concept_scope(previous)):
+            logger.warning(
+                "AUDIT contract_unscoped_grandfathered contract=%s status=%s "
+                "(already active and unscoped before this write)",
+                resource.get("id", "?"), status)
+            return None
+
+        wants_override = (request.headers.get("X-Allow-Unscoped-Contract")
+                          or "").strip() == "1"
+        claims = {}
+        if not getattr(g, "service_caller", False):
+            try:
+                claims = get_jwt() or {}
+            except Exception:
+                claims = {}
+        is_su_admin = claims.get("is_su_admin") is True
+        actor = claims.get("user_guid") or claims.get("sub") or (
+            "service-key" if getattr(g, "service_caller", False) else "?")
+
+        if wants_override and is_su_admin:
+            logger.warning(
+                "AUDIT contract_unscoped_override contract=%s status=%s "
+                "actor=%s email=%s method=%s — all concepts permitted",
+                resource.get("id", "?"), status, actor,
+                claims.get("email", ""), request.method)
+            return None
+
+        logger.warning(
+            "AUDIT contract_unscoped_refused contract=%s status=%s actor=%s "
+            "override_requested=%s",
+            resource.get("id", "?"), status, actor, wants_override)
+        body = {
+            "error": "explicit_scope_required",
+            "message": (
+                "Unscoped contract: with no request_scope or return_scope "
+                "concept terms, all concepts are permitted. Add explicit "
+                f"concept scope before setting status '{status}'."),
+            "status": status,
+        }
+        if wants_override:
+            body["override"] = ("refused: X-Allow-Unscoped-Contract is "
+                                "honoured only for an SU admin")
+        return jsonify(body), 400
+
     @app.post("/fhir/Contract")
     @require_role("admin", allow_service_key=True)
     def create_contract():
@@ -728,6 +802,10 @@ def create_app() -> Flask:
             resource = ensure_contract_shape(resource)
         except ValueError as e:
             return jsonify({"error": "validation", "message": str(e)}), 400
+
+        resp = _explicit_scope_guard(resource)
+        if resp is not None:
+            return resp
 
         resp = _validate_scope_concepts(resource)
         if resp is not None:
@@ -762,6 +840,14 @@ def create_app() -> Flask:
             return jsonify({"error": "validation", "message": str(e)}), 400
 
         resource["id"] = guid
+        with db_session() as s:
+            stored = s.get(ContractRecord, guid)
+            stored_resource = dict(stored.fhir_contract or {}) if stored else None
+        if stored_resource is not None:
+            resp = _explicit_scope_guard(resource, previous=stored_resource)
+            if resp is not None:
+                return resp
+
         resp = _validate_scope_concepts(resource)
         if resp is not None:
             return resp

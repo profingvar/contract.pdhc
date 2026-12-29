@@ -130,6 +130,8 @@ class TestOnboardingTerms:
     def test_onboarding_term_alone_needs_no_assets(self, client, admin_token):
         """Scope terms require a non-empty asset[]; onboarding terms do not —
         a bare agreement with only offer.text is valid."""
+        # Guard off: this checks term validation, not GDPR step 5B scope.
+        client.application.config["REQUIRE_EXPLICIT_CONTRACT_SCOPE"] = False
         bare = {"type": {"text": "onboarding_terms"},
                 "offer": {"text": "Agreed on the call, 2026-09-23."}}
         r = _post(client, admin_token, _contract(terms=[bare]))
@@ -138,6 +140,8 @@ class TestOnboardingTerms:
     def test_non_concept_references_are_allowed(self, client, admin_token):
         """A scope term would reject this — its typeReference must be a
         concept URL. An onboarding term references webhooks and people."""
+        # Guard off: this checks term validation, not GDPR step 5B scope.
+        client.application.config["REQUIRE_EXPLICIT_CONTRACT_SCOPE"] = False
         r = _post(client, admin_token, _contract(terms=[ONBOARDING_TERM]))
         assert r.status_code == 201, r.json
 

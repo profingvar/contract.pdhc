@@ -462,6 +462,9 @@ class TestScopeRoundTrip:
 
     def test_update_scope_reflected_in_endpoint(self, client, admin_token):
         """Create contract, update to add scope, verify endpoint reflects change."""
+        # A legacy unscoped executed contract can only be created with the
+        # GDPR step 5B guard off; the guard itself is tested elsewhere.
+        client.application.config["REQUIRE_EXPLICIT_CONTRACT_SCOPE"] = False
         # Create without scope
         guid = _create_contract(client, admin_token, {
             "resourceType": "Contract", "status": "executed"
