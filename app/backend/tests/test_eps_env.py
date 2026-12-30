@@ -148,8 +148,8 @@ def test_resolver_both_unset_falls_through_to_app_config(app):
 def test_compose_passes_the_EPS_names_to_the_api_container():
     """contract's api lists its environment explicitly (no env_file), so an
     EPS_* key the operator adds to .env never reaches the process unless it
-    is named here. The helper alone would then silently keep reading IPS_*."""
+    is named here. The IPS_* names were dropped from it on purpose (#1028)."""
     compose = (pathlib.Path(__file__).resolve().parents[2]
                / "docker-compose.yml").read_text()
-    for k in NAMES:
+    for k in ("EPS_BASE_URL", "EPS_API_KEY"):
         assert f"      {k}: ${{{k}:-}}\n" in compose, k

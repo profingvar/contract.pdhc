@@ -28,7 +28,7 @@ def test_picker_list_is_fetched_with_contracts_key(client, admin_token, keyed, k
     from app import main
     with patch.object(main.http_requests, "get", return_value=_resp()) as g:
         r = client.get(f"/api/v1/plan/{kind}?per_page=99999", headers=auth(admin_token))
-    assert r.status_code == 200 and r.json == {"items": [{"guid": "g1"}]}
+    assert r.status_code == 200 and r.json["items"][0] == {"guid": "g1"}
     url, kw = g.call_args.args[0], g.call_args.kwargs
     assert url == f"http://plan-test/api/v1/{kind}"
     assert kw["params"] == {"per_page": cap}

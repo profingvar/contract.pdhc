@@ -160,6 +160,18 @@ Already wired (`gateway_app/app/services/contract_scope.py`):
   across prior in-progress submissions" extension is tracked in
   ticket #147.
 
+### Clinical Note (T-0012)
+
+Concept `00000000-0000-4000-8000-00000000c101`. The contract editor always
+lists it under "Allowed Observation Concepts"; ticking it stores it as an
+`optional_return`. Saving still requires plan.pdhc to know the concept.
+
+A **spontaneous** Clinical Note from a provider
+(`POST gateway.pdhc /api/v1/provider/clinical-note`) is refused with 403
+`SCOPE_VIOLATION` unless `return_scope` contains this concept. This holds for a
+contract with no scope too, although such a contract permits all other
+concepts.
+
 ## Audit
 
 Both rejection paths emit audit records:

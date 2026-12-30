@@ -47,6 +47,7 @@ from .fhir import (
     scope_is_closed,
 )
 from .reform_identity import care_unit_guids_from_blob
+from . import clinical_note
 from .scope_validation import extract_scope_concept_guids, verify_concepts_exist
 from .signer_resolver import verify_signer_references
 from .models import Base, ContractRecord, User
@@ -362,7 +363,7 @@ def create_app() -> Flask:
             with db_session() as s:
                 s.execute(text("SELECT 1"))
             db_ok = True
-        except Exception:
+        except Exception:  # noqa: S110 - reported as 503 below
             pass
         status = "ok" if db_ok else "degraded"
         code = 200 if db_ok else 503
@@ -543,7 +544,10 @@ def create_app() -> Flask:
         if r.status_code != 200:
             logger.warning("plan %s list answered %d", kind, r.status_code)
             return jsonify({"error": "plan_refused", "status": r.status_code}), 502
-        return jsonify(r.json())
+        listed = r.json()
+        if kind == "concepts":
+            listed = clinical_note.ensure_listed(listed)
+        return jsonify(listed)
 
     @app.post("/auth/login")
     def login():
