@@ -166,11 +166,10 @@ Concept `00000000-0000-4000-8000-00000000c101`. The contract editor always
 lists it under "Allowed Observation Concepts"; ticking it stores it as an
 `optional_return`. Saving still requires plan.pdhc to know the concept.
 
-A **spontaneous** Clinical Note from a provider
-(`POST gateway.pdhc /api/v1/provider/clinical-note`) is refused with 403
-`SCOPE_VIOLATION` unless `return_scope` contains this concept. This holds for a
-contract with no scope too, although such a contract permits all other
-concepts.
+A Clinical Note from a provider, scheduled or spontaneous, is refused by
+gateway.pdhc with `SCOPE_VIOLATION` unless `return_scope` contains this
+concept. This holds for a contract with no scope too, although such a contract
+permits all other concepts.
 
 ## Audit
 

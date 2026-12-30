@@ -1,7 +1,7 @@
 """The Clinical Note concept (T-0012, PDHC Clinical Note v1.0).
 
 plan.pdhc owns the concept; this is the one GUID contract.pdhc names, so that
-the contract editor always offers it. gateway.pdhc refuses a spontaneous
+the contract editor always offers it. gateway.pdhc refuses a provider's
 Clinical Note unless the contract's return_scope contains it, even for a
 contract with no scope at all.
 """
