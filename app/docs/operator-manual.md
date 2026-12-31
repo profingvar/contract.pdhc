@@ -355,3 +355,7 @@ See CLAUDE.md §9 for the full write-up.
     that call for you and says which it is. Relaxing
     `STRICT_SIGNER_VALIDATION` is a local-dev convenience, not a fix: in
     production it would accept signers that point at nothing.
+
+### Clinical Note Report-Back (`return_scope`, T-0012)
+
+Provider report-back of **Clinical Notes** (`00000000-0000-4000-8000-00000000c101`) is **fail-closed**: `gateway.pdhc` refuses both scheduled and spontaneous provider Clinical Notes (`403 SCOPE_VIOLATION`) unless `Clinical Note` is explicitly included in the contract's `return_scope`. Add it in the contract editor for each provider contract that should permit free-text Clinical Notes.
